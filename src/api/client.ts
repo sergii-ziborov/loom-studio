@@ -154,6 +154,27 @@ export async function proposePatch(project?: Project): Promise<BusResponse<Graph
   return parseJson(res)
 }
 
+export interface IntentProposeResult {
+  patch: GraphPatch
+  source: 'heuristic' | 'llm' | 'rule_pilot' | string
+  dry_run_ok: boolean
+  dry_run_errors?: string[]
+  model?: string | null
+}
+
+/** Intent → GraphPatch (ops only). Heuristic offline; LLM if server has XAI_API_KEY. */
+export async function proposeIntent(
+  project: Project,
+  intent: string,
+): Promise<BusResponse<IntentProposeResult>> {
+  const res = await fetch('/api/v1/graph/propose_intent', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project, intent }),
+  })
+  return parseJson(res)
+}
+
 export async function applyPatch(
   project: Project,
   patch: GraphPatch,

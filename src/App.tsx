@@ -4,6 +4,7 @@ import {
   applyPatch,
   exportRust,
   health,
+  proposeIntent,
   proposePatch,
   runProject,
   validateProject,
@@ -89,6 +90,7 @@ export default function App() {
   const [mode, setMode] = useState<StudioMode>('design')
   const [codeText, setCodeText] = useState('')
   const [pendingPatch, setPendingPatch] = useState<GraphPatch | null>(null)
+  const [intentText, setIntentText] = useState('install the pilot json pipeline')
   const [saveMeta, setSaveMeta] = useState<SaveMeta | null>(() => loadMeta())
   const [dirty, setDirty] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -408,6 +410,32 @@ export default function App() {
     }
   }
 
+  const doProposeIntent = async () => {
+    const intent = intentText.trim()
+    if (!intent) {
+      setStatus('Enter an intent (e.g. “install pilot”, “use pretty serialize”)')
+      return
+    }
+    setBusy(true)
+    try {
+      const res = await proposeIntent(project, intent)
+      if (!res.data?.patch) throw new Error(res.diagnostics?.join('; ') || 'intent propose failed')
+      setPendingPatch(res.data.patch)
+      const n = res.data.patch.ops.length
+      const src = res.data.source
+      const dry = res.data.dry_run_ok ? 'dry-run ok' : `dry-run issues: ${(res.data.dry_run_errors ?? []).join('; ')}`
+      setStatus(
+        n === 0
+          ? `Intent (${src}): no ops — ${res.data.patch.rationale || dry}`
+          : `Intent (${src}): ${n} ops · ${dry} — Accept or Reject`,
+      )
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'Intent propose failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const doAcceptPatch = async () => {
     if (!pendingPatch) return
     if (pendingPatch.ops.length === 0) {
@@ -576,6 +604,28 @@ export default function App() {
         </button>
         <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doProposePatch()}>
           Propose patch
+        </button>
+        <label className="muted intent-field" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
+          intent
+          <input
+            style={{ width: 220, border: '1px solid var(--border)', borderRadius: 8, padding: '5px 8px', background: 'var(--surface-raised)' }}
+            value={intentText}
+            onChange={e => setIntentText(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') void doProposeIntent()
+            }}
+            placeholder="install pilot / pretty serialize…"
+            disabled={busy || !serverOk}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || !serverOk}
+          onClick={() => void doProposeIntent()}
+          title="Heuristic offline; LLM if loom-server has XAI_API_KEY"
+        >
+          Propose intent
         </button>
         <button
           type="button"
