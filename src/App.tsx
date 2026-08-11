@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  applyPatch,
   exportRust,
   health,
+  proposePatch,
   runProject,
   validateProject,
+  type GraphPatch,
 } from './api/client'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { LibraryPanel } from './components/LibraryPanel'
 import pilotFixture from './fixtures/pilot-json-pipeline.wvx.json'
+import { edgeErrorPaths, localBindingDiagnostics } from './model/diagnostics'
 import {
   addInstanceFromCapability,
   autoLayout,
@@ -23,12 +27,15 @@ import {
 } from './model/project'
 import type {
   Capability,
+  Diagnostic,
   PortPath,
   Project,
   RunResult,
   Selection,
   ValidationReport,
 } from './types'
+
+type StudioMode = 'design' | 'run' | 'code'
 
 function downloadText(filename: string, text: string) {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
@@ -52,6 +59,9 @@ export default function App() {
   const [runResult, setRunResult] = useState<RunResult | null>(null)
   const [inputJson, setInputJson] = useState('{"hello":"world"}')
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState<StudioMode>('design')
+  const [codeText, setCodeText] = useState('')
+  const [pendingPatch, setPendingPatch] = useState<GraphPatch | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -71,7 +81,8 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setConnectFrom(null)
-        setStatus('Connect cancelled')
+        setPendingPatch(null)
+        setStatus('Cancelled')
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'binding') {
         const [fi, fp] = selection.from.split('.')
@@ -93,6 +104,19 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [selection])
+
+  const localDiags = useMemo(() => localBindingDiagnostics(project), [project])
+  const edgeErrors = useMemo(() => {
+    const fromServer = validation?.diagnostics ?? []
+    return edgeErrorPaths([...localDiags, ...fromServer])
+  }, [localDiags, validation])
+
+  const allDiagnostics: Diagnostic[] = useMemo(() => {
+    const map = new Map<string, Diagnostic>()
+    for (const d of localDiags) map.set(`${d.code}:${d.path}:${d.message}`, d)
+    for (const d of validation?.diagnostics ?? []) map.set(`${d.code}:${d.path}:${d.message}`, d)
+    return [...map.values()]
+  }, [localDiags, validation])
 
   const runHighlight = useMemo(() => {
     const set = new Set<string>()
@@ -142,6 +166,7 @@ export default function App() {
 
   const doRun = async () => {
     setBusy(true)
+    setMode('run')
     try {
       const res = await runProject(project, inputJson)
       setRunResult(res.data ?? null)
@@ -159,11 +184,49 @@ export default function App() {
     try {
       const res = await exportRust(project)
       if (!res.data) throw new Error(res.diagnostics?.join('; ') || 'export failed')
+      const pipeline = res.data.files.find(f => f.relative_path.endsWith('generated_pipeline.rs'))
       const parts = res.data.files.map(f => `// === ${f.relative_path} ===\n${f.contents}`)
+      setCodeText(pipeline?.contents ?? parts.join('\n\n'))
+      setMode('code')
       downloadText(`${res.data.package_name}-export.txt`, parts.join('\n\n'))
-      setStatus(`Exported ${res.data.files.length} files`)
+      setStatus(`Exported ${res.data.files.length} files · Code mode open`)
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Export failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doProposePatch = async () => {
+    setBusy(true)
+    try {
+      const res = await proposePatch()
+      if (!res.data) throw new Error(res.diagnostics?.join('; ') || 'propose failed')
+      setPendingPatch(res.data)
+      setStatus(`GraphPatch proposed (${res.data.ops.length} ops) — Accept or Reject`)
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'Propose failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doAcceptPatch = async () => {
+    if (!pendingPatch) return
+    setBusy(true)
+    try {
+      // Apply onto empty base if user wants full pilot, else current project
+      const base = project.instances.length === 0
+        ? { ...project, instances: [], bindings: [], capabilities: [] }
+        : project
+      const res = await applyPatch(base, pendingPatch)
+      if (!res.data) throw new Error(res.diagnostics?.join('; ') || 'apply failed')
+      setProject(ensurePositions(res.data.project))
+      setValidation(res.data.validation)
+      setPendingPatch(null)
+      setStatus(res.ok ? `Applied ${res.data.applied_ops} patch ops` : 'Patch applied with validation errors')
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'Apply failed')
     } finally {
       setBusy(false)
     }
@@ -198,6 +261,9 @@ export default function App() {
           {serverOk === null ? 'server…' : serverOk ? 'loom-server' : 'offline'}
         </span>
         <span className="chip">{project.instances.length} nodes</span>
+        {allDiagnostics.some(d => d.severity === 'error') && (
+          <span className="chip bad">{allDiagnostics.filter(d => d.severity === 'error').length} errors</span>
+        )}
         <div className="spacer" />
         <span className="muted" style={{ fontSize: 12 }}>{status}</span>
       </header>
@@ -206,30 +272,41 @@ export default function App() {
         <div className="offline-banner" role="alert">
           <strong>loom-server unreachable</strong>
           <span>
-            Start API in another terminal:
+            Start API:
             {' '}
             <code>cd weavatrix-loom ; cargo run -p loom-server</code>
-            {' '}
-            (default
-            {' '}
-            <code>http://127.0.0.1:43917</code>
-            ). Then refresh — Vite proxies
-            {' '}
-            <code>/api</code>
-            {' '}
-            and
-            {' '}
-            <code>/health</code>
-            .
           </span>
         </div>
       )}
 
+      {pendingPatch && (
+        <div className="ghost-banner" role="status">
+          <strong>GraphPatch proposal</strong>
+          <span>{pendingPatch.rationale || `${pendingPatch.ops.length} operations`}</span>
+          {pendingPatch.unresolved?.length ? (
+            <span className="muted">unresolved: {pendingPatch.unresolved.join('; ')}</span>
+          ) : null}
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void doAcceptPatch()}>
+            Accept
+          </button>
+          <button type="button" className="btn" onClick={() => { setPendingPatch(null); setStatus('Patch rejected') }}>
+            Reject
+          </button>
+        </div>
+      )}
+
       <div className="toolbar">
+        <div className="mode-tabs">
+          <button type="button" className={`tool${mode === 'design' ? ' active' : ''}`} onClick={() => setMode('design')}>Design</button>
+          <button type="button" className={`tool${mode === 'run' ? ' active' : ''}`} onClick={() => setMode('run')}>Run</button>
+          <button type="button" className={`tool${mode === 'code' ? ' active' : ''}`} onClick={() => setMode('code')}>Code</button>
+        </div>
         <button type="button" className="btn" disabled={busy} onClick={() => {
           setProject(ensurePositions(pilotFixture as Project))
           setRunResult(null)
           setValidation(null)
+          setCodeText('')
+          setPendingPatch(null)
           setStatus('Loaded pilot fixture')
         }}>
           Load pilot
@@ -242,6 +319,9 @@ export default function App() {
         </button>
         <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
           Export Rust
+        </button>
+        <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doProposePatch()}>
+          Propose patch
         </button>
         <button
           type="button"
@@ -259,49 +339,64 @@ export default function App() {
           </button>
         )}
         <div className="spacer" />
-        <label className="muted" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
-          input
-          <input
-            style={{ width: 220, border: '1px solid var(--border)', borderRadius: 8, padding: '5px 8px', background: 'var(--surface-raised)' }}
-            value={inputJson}
-            onChange={e => setInputJson(e.target.value)}
-          />
-        </label>
+        {mode !== 'code' && (
+          <label className="muted" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+            input
+            <input
+              style={{ width: 220, border: '1px solid var(--border)', borderRadius: 8, padding: '5px 8px', background: 'var(--surface-raised)' }}
+              value={inputJson}
+              onChange={e => setInputJson(e.target.value)}
+            />
+          </label>
+        )}
       </div>
 
-      <div className="workspace">
-        <LibraryPanel onAdd={onAddCapability} serverOk={serverOk} />
-        <GraphCanvas
-          project={project}
-          selection={selection}
-          connectFrom={connectFrom}
-          runHighlight={runHighlight}
-          onSelect={setSelection}
-          onMove={(id, pos) => setProject(p => setInstancePosition(p, id, pos))}
-          onPortClick={onPortClick}
-          onDisconnect={(from, to) => {
-            setProject(p => disconnect(p, from, to))
-            setSelection(null)
-            setStatus('Binding removed')
-          }}
-        />
-        <Inspector
-          project={project}
-          selection={selection}
-          onSelectImplementation={(id, impl) => setProject(p => selectImplementation(p, id, impl))}
-          onUpdateConfig={(id, config) => setProject(p => updateInstanceConfig(p, id, config))}
-          onDeleteInstance={id => {
-            setProject(p => removeInstance(p, id))
-            setSelection(null)
-          }}
-        />
-      </div>
+      {mode === 'code' ? (
+        <div className="code-panel" style={{ gridColumn: '1 / -1' }}>
+          <div className="code-toolbar">
+            <span className="muted">Generated Rust (from export). Mapping: WVX node → adapter → call.</span>
+            <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
+              Refresh export
+            </button>
+          </div>
+          <pre>{codeText || '// Click “Export Rust” or “Refresh export” to load generated_pipeline.rs'}</pre>
+        </div>
+      ) : (
+        <div className="workspace">
+          <LibraryPanel onAdd={onAddCapability} serverOk={serverOk} />
+          <GraphCanvas
+            project={project}
+            selection={selection}
+            connectFrom={connectFrom}
+            runHighlight={runHighlight}
+            edgeErrors={edgeErrors}
+            onSelect={setSelection}
+            onMove={(id, pos) => setProject(p => setInstancePosition(p, id, pos))}
+            onPortClick={onPortClick}
+            onDisconnect={(from, to) => {
+              setProject(p => disconnect(p, from, to))
+              setSelection(null)
+              setStatus('Binding removed')
+            }}
+          />
+          <Inspector
+            project={project}
+            selection={selection}
+            onSelectImplementation={(id, impl) => setProject(p => selectImplementation(p, id, impl))}
+            onUpdateConfig={(id, config) => setProject(p => updateInstanceConfig(p, id, config))}
+            onDeleteInstance={id => {
+              setProject(p => removeInstance(p, id))
+              setSelection(null)
+            }}
+          />
+        </div>
+      )}
 
       <div className="bottom">
         <section>
-          <h3>Run trace</h3>
-          {!runResult && <p className="muted">Run the graph to see per-node timings and implementations.</p>}
-          {runResult?.traces.map(t => (
+          <h3>{mode === 'run' ? 'Run trace' : 'Diagnostics'}</h3>
+          {mode === 'run' && !runResult && <p className="muted">Run the graph to see per-node timings and implementations.</p>}
+          {mode === 'run' && runResult?.traces.map(t => (
             <div key={`${t.instance_id}-${t.capability}`} className="trace-row">
               <span className="ms">{t.duration_ms.toFixed(2)} ms</span>
               <span className={t.error ? 'danger' : 'ok'}>{t.error ? 'ERR' : 'ok'}</span>
@@ -309,16 +404,15 @@ export default function App() {
               <span className="muted">{t.implementation || t.capability}</span>
             </div>
           ))}
-          {validation && validation.diagnostics.length > 0 && (
-            <>
-              <h3 style={{ marginTop: 12 }}>Diagnostics</h3>
-              {validation.diagnostics.map((d, i) => (
-                <p key={i} className={d.severity === 'error' ? 'danger' : 'muted'}>
-                  [{d.code}] {d.message}
-                </p>
-              ))}
-            </>
+          {allDiagnostics.length === 0 && mode !== 'run' && (
+            <p className="ok">No local type errors on bindings.</p>
           )}
+          {allDiagnostics.map((d, i) => (
+            <p key={i} className={d.severity === 'error' ? 'danger' : 'muted'}>
+              [{d.code}] {d.message}
+              {d.path ? ` @ ${d.path}` : ''}
+            </p>
+          ))}
         </section>
         <section>
           <h3>Output</h3>

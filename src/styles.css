@@ -128,6 +128,7 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .arrow-head { fill: #4a6384; }
 .arrow-head.active { fill: #67d4ff; }
 .arrow-head.run { fill: #5ee2a0; }
+.arrow-head.error { fill: #ff7386; }
 
 .edge-group { cursor: pointer; }
 .edge-hit {
@@ -146,6 +147,51 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 }
 .edge-group.ran .edge-line {
   stroke: var(--edge-run);
+}
+.edge-group.error .edge-line {
+  stroke: var(--danger);
+  stroke-width: 2.75;
+  stroke-dasharray: 5 4;
+}
+.edge-group.error .edge-port-label {
+  fill: var(--danger);
+  opacity: 1;
+  font-weight: 700;
+}
+
+.mode-tabs {
+  display: flex; gap: 4px; margin-right: 8px;
+}
+.mode-tabs .tool { min-width: 64px; }
+
+.code-panel {
+  min-height: 0; overflow: auto; padding: 12px 16px;
+  background: #0a101a; border-top: 1px solid var(--border);
+  font: 12px/1.45 ui-monospace, Consolas, monospace;
+}
+.code-panel pre {
+  margin: 0; white-space: pre-wrap; word-break: break-word; color: #c9d6ea;
+}
+.code-toolbar {
+  display: flex; gap: 8px; align-items: center; margin-bottom: 10px;
+}
+.ghost-banner {
+  display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  font-size: 12px;
+}
+.ghost-banner strong { color: var(--accent); }
+.node.ghost .node-body {
+  stroke-dasharray: 5 4;
+  opacity: 0.72;
+  stroke: var(--accent);
+}
+.edge-group.ghost .edge-line {
+  stroke: var(--accent);
+  stroke-dasharray: 5 4;
+  opacity: 0.8;
 }
 .edge-port-label {
   fill: var(--subtle);

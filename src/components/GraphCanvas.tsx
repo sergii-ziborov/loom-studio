@@ -17,6 +17,8 @@ interface Props {
   selection: Selection
   connectFrom: PortPath | null
   runHighlight: Set<string>
+  /** Keys like `a.bytes->b.bytes` for type-mismatch edges */
+  edgeErrors?: Set<string>
   onSelect: (sel: Selection) => void
   onMove: (id: string, pos: UiPosition) => void
   onPortClick: (path: PortPath, isOutput: boolean) => void
@@ -28,6 +30,7 @@ export function GraphCanvas({
   selection,
   connectFrom,
   runHighlight,
+  edgeErrors,
   onSelect,
   onMove,
   onPortClick,
@@ -188,6 +191,18 @@ export function GraphCanvas({
           >
             <path d="M 0 1 L 10 6 L 0 11 z" className="arrow-head run" />
           </marker>
+          <marker
+            id="arrow-error"
+            viewBox="0 0 12 12"
+            refX="10"
+            refY="6"
+            markerWidth="8"
+            markerHeight="8"
+            orient="auto"
+            markerUnits="strokeWidth"
+          >
+            <path d="M 0 1 L 10 6 L 0 11 z" className="arrow-head error" />
+          </marker>
         </defs>
 
         <rect className="canvas-bg" x={0} y={0} width={bounds.w} height={bounds.h} fill="url(#dot-grid)" />
@@ -205,11 +220,19 @@ export function GraphCanvas({
               && selection.from === fromKey
               && selection.to === toKey
             const ran = runHighlight.has(b.from.instance) && runHighlight.has(b.to.instance)
-            const marker = selected ? 'url(#arrow-active)' : ran ? 'url(#arrow-run)' : 'url(#arrow)'
+            const errKey = `${fromKey}->${toKey}`
+            const hasError = edgeErrors?.has(errKey) || edgeErrors?.has(`${fromKey}→${toKey}`)
+            const marker = hasError
+              ? 'url(#arrow-error)'
+              : selected
+                ? 'url(#arrow-active)'
+                : ran
+                  ? 'url(#arrow-run)'
+                  : 'url(#arrow)'
             return (
               <g
                 key={`${fromKey}->${toKey}-${i}`}
-                className={`edge-group${selected ? ' selected' : ''}${ran ? ' ran' : ''}`}
+                className={`edge-group${selected ? ' selected' : ''}${ran ? ' ran' : ''}${hasError ? ' error' : ''}`}
                 onPointerDown={e => {
                   e.stopPropagation()
                   onSelect({ type: 'binding', from: fromKey, to: toKey })
@@ -227,7 +250,7 @@ export function GraphCanvas({
                   y={geo.label.y - 8}
                   textAnchor="middle"
                 >
-                  {b.from.port} → {b.to.port}
+                  {hasError ? '⚠ type mismatch' : `${b.from.port} → ${b.to.port}`}
                 </text>
               </g>
             )

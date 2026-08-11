@@ -108,3 +108,36 @@ export async function registryInspect(key: string): Promise<BusResponse<unknown>
   })
   return parseJson(res)
 }
+
+export interface GraphPatch {
+  ops: unknown[]
+  rationale?: string
+  unresolved?: string[]
+}
+
+export interface PatchApplyResult {
+  project: Project
+  validation: ValidationReport
+  applied_ops: number
+}
+
+export async function proposePatch(): Promise<BusResponse<GraphPatch>> {
+  const res = await fetch('/api/v1/graph/propose_patch', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  return parseJson(res)
+}
+
+export async function applyPatch(
+  project: Project,
+  patch: GraphPatch,
+): Promise<BusResponse<PatchApplyResult>> {
+  const res = await fetch('/api/v1/graph/apply_patch', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project, patch }),
+  })
+  return parseJson(res)
+}
