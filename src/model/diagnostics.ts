@@ -1,18 +1,7 @@
 import { findCapability } from './project'
+import { typeKey } from './typesCompat'
 import type { Diagnostic, PortPath, Project } from '../types'
 import { portTypeLabel } from '../types'
-
-function typeKey(t: unknown): string {
-  if (typeof t === 'string') return t.toLowerCase().replace(/_/g, '.')
-  if (t && typeof t === 'object') {
-    const o = t as Record<string, unknown>
-    // serde externally-tagged unit variants become strings; nested stay objects
-    if ('Named' in o) return String(o.Named).toLowerCase()
-    const keys = Object.keys(o)
-    if (keys.length === 1) return keys[0].toLowerCase().replace(/_/g, '.')
-  }
-  return JSON.stringify(t)
-}
 
 function portType(project: Project, path: PortPath, asOutput: boolean): string | null {
   const inst = project.instances.find(i => i.id === path.instance)

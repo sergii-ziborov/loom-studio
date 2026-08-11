@@ -10,13 +10,23 @@ export interface SaveMeta {
   id: string
 }
 
+function projectIsRunnableShape(project: Project): boolean {
+  if (!project?.schema_version || !Array.isArray(project.instances)) return false
+  if (project.instances.length === 0) return false
+  // Prefer projects that still embed capability contracts. Server can hydrate
+  // missing caps from the registry, but a completely empty caps list with
+  // instances usually means a corrupt/partial save — fall back to pilot.
+  const caps = Array.isArray(project.capabilities) ? project.capabilities : []
+  if (caps.length === 0) return false
+  return true
+}
+
 export function loadProject(): Project | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const project = JSON.parse(raw) as Project
-    if (!project?.schema_version || !Array.isArray(project.instances)) return null
-    if (project.instances.length === 0) return null
+    if (!projectIsRunnableShape(project)) return null
     return ensurePositions(project)
   } catch {
     return null

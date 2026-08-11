@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import {
   applyPatch,
   exportRust,
@@ -19,12 +20,14 @@ import {
   connect,
   disconnect,
   ensurePositions,
+  findCapability,
   layoutFallback,
   removeInstance,
   selectImplementation,
   setInstancePosition,
   updateInstanceConfig,
 } from './model/project'
+import { firstCompatibleInput, typeKey } from './model/typesCompat'
 import {
   clearSavedProject,
   downloadProjectFile,
@@ -88,6 +91,42 @@ export default function App() {
   const [saveMeta, setSaveMeta] = useState<SaveMeta | null>(() => loadMeta())
   const [dirty, setDirty] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  /** Height of bottom diagnostics / run-trace panel (px), user-resizable. */
+  const [bottomH, setBottomH] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem('loom-studio.bottomH'))
+      if (Number.isFinite(n) && n >= 96 && n <= 520) return Math.round(n)
+    } catch { /* ignore */ }
+    return 200
+  })
+  const bottomDrag = useRef<{ startY: number; startH: number } | null>(null)
+
+  const onBottomResizePointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    bottomDrag.current = { startY: e.clientY, startH: bottomH }
+  }, [bottomH])
+
+  const onBottomResizePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = bottomDrag.current
+    if (!d) return
+    // Drag handle up → taller bottom panel
+    const next = Math.min(520, Math.max(96, d.startH + (d.startY - e.clientY)))
+    setBottomH(Math.round(next))
+  }, [])
+
+  const onBottomResizePointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!bottomDrag.current) return
+    bottomDrag.current = null
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch { /* ignore */ }
+    setBottomH(h => {
+      try { localStorage.setItem('loom-studio.bottomH', String(h)) } catch { /* ignore */ }
+      return h
+    })
+  }, [])
 
   // Track edits for dirty flag
   const setProjectTracked = useCallback((update: Project | ((p: Project) => Project)) => {
@@ -126,6 +165,34 @@ export default function App() {
     }
   }, [])
 
+  const doRun = useCallback(async (projectOverride?: Project) => {
+    const graph = projectOverride ?? project
+    setBusy(true)
+    setMode('run')
+    try {
+      const res = await runProject(graph, inputJson)
+      setRunResult(res.data ?? null)
+      const used = graph.instances
+        .filter(i => i.implementation)
+        .map(i => `${i.id}=${i.implementation}`)
+        .slice(0, 4)
+      const implNote = used.length ? ` · ${used.join(', ')}${used.length >= 4 ? '…' : ''}` : ''
+      setStatus(res.ok ? `Run ok${implNote}` : `Run failed: ${res.diagnostics?.join('; ')}`)
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'Run failed')
+      setRunResult(null)
+    } finally {
+      setBusy(false)
+    }
+  }, [project, inputJson])
+
+  /** Persist impl swap on the graph, then run (capability graph unchanged). */
+  const onRunWithImplementation = useCallback((instanceId: string, impl: string | null) => {
+    const next = selectImplementation(project, instanceId, impl)
+    setProjectTracked(() => next)
+    void doRun(next)
+  }, [project, setProjectTracked, doRun])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -156,10 +223,14 @@ export default function App() {
         setDirty(false)
         setStatus(`Saved ${new Date(meta.savedAt).toLocaleTimeString()}`)
       }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault()
+        void doRun()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selection, project, setProjectTracked])
+  }, [selection, project, setProjectTracked, doRun])
 
   const localDiags = useMemo(() => localBindingDiagnostics(project), [project])
   const edgeErrors = useMemo(() => {
@@ -182,29 +253,70 @@ export default function App() {
     return set
   }, [runResult])
 
+  /** Output type of active connect-from port (search-from-port filter). */
+  const portTypeFilter = useMemo(() => {
+    if (!connectFrom) return null
+    const inst = project.instances.find(i => i.id === connectFrom.instance)
+    if (!inst) return null
+    const cap = findCapability(project, inst.capability)
+    const port = cap?.outputs.find(p => p.id === connectFrom.port)
+    return port ? typeKey(port.type) : null
+  }, [connectFrom, project])
+
+  const portFilterLabel = connectFrom
+    ? `${connectFrom.instance}.${connectFrom.port}`
+    : null
+
   const onPortClick = useCallback((path: PortPath, isOutput: boolean) => {
     if (isOutput) {
       setConnectFrom(path)
-      setStatus(`Connect from ${path.instance}.${path.port} — click an input port`)
+      const inst = project.instances.find(i => i.id === path.instance)
+      const cap = inst ? findCapability(project, inst.capability) : undefined
+      const port = cap?.outputs.find(p => p.id === path.port)
+      const t = port ? typeKey(port.type) : '?'
+      setStatus(
+        `Connect from ${path.instance}.${path.port} (${t}) — click input, or pick a compatible cap in Library`,
+      )
       return
     }
     if (!connectFrom) {
-      setStatus('Select an output port first (green), then an input port')
+      setStatus('Select an output port first (green), then an input port — or use Library filter')
       return
     }
     setProjectTracked(p => connect(p, connectFrom, path))
     setConnectFrom(null)
     setStatus(`Bound ${connectFrom.instance}.${connectFrom.port} → ${path.instance}.${path.port}`)
-  }, [connectFrom, setProjectTracked])
+  }, [connectFrom, project, setProjectTracked])
 
-  const onAddCapability = (cap: Capability) => {
+  const onAddCapability = (cap: Capability, position?: { x: number; y: number }) => {
+    const from = connectFrom
     setProjectTracked(p => {
       const n = p.instances.length
-      const { project: next, instance } = addInstanceFromCapability(p, cap, layoutFallback(n))
+      const fromInst = from ? p.instances.find(i => i.id === from.instance) : undefined
+      const place = position
+        ?? (fromInst?.ui
+          ? { x: fromInst.ui.x + 260, y: fromInst.ui.y }
+          : layoutFallback(n))
+      const { project: withInst, instance } = addInstanceFromCapability(p, cap, place)
+      let next = withInst
+      // Auto-bind from active output port when types match (search-from-port).
+      if (from && fromInst) {
+        const srcCap = findCapability(next, fromInst.capability)
+        const outPort = srcCap?.outputs.find(o => o.id === from.port)
+        const inPort = outPort ? firstCompatibleInput(cap, outPort.type) : undefined
+        if (inPort) {
+          next = connect(next, from, { instance: instance.id, port: inPort.id })
+          setStatus(`Added ${instance.id} · bound ${from.instance}.${from.port} → ${instance.id}.${inPort.id}`)
+        } else {
+          setStatus(`Added ${instance.id} (no compatible input for active port)`)
+        }
+      } else {
+        setStatus(`Added ${instance.id}`)
+      }
       setSelection({ type: 'instance', id: instance.id })
-      setStatus(`Added ${instance.id}`)
       return next
     })
+    if (from) setConnectFrom(null)
   }
 
   const doSave = () => {
@@ -257,21 +369,6 @@ export default function App() {
     }
   }
 
-  const doRun = async () => {
-    setBusy(true)
-    setMode('run')
-    try {
-      const res = await runProject(project, inputJson)
-      setRunResult(res.data ?? null)
-      setStatus(res.ok ? 'Run ok' : `Run failed: ${res.diagnostics?.join('; ')}`)
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : 'Run failed')
-      setRunResult(null)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const doExport = async () => {
     setBusy(true)
     try {
@@ -293,10 +390,16 @@ export default function App() {
   const doProposePatch = async () => {
     setBusy(true)
     try {
-      const res = await proposePatch()
+      // Relative to current canvas — empty graph gets full pilot; full pilot → 0 ops.
+      const res = await proposePatch(project)
       if (!res.data) throw new Error(res.diagnostics?.join('; ') || 'propose failed')
       setPendingPatch(res.data)
-      setStatus(`GraphPatch proposed (${res.data.ops.length} ops) — Accept or Reject`)
+      const n = res.data.ops.length
+      setStatus(
+        n === 0
+          ? `GraphPatch: already matches pilot (${res.data.rationale || 'no ops'})`
+          : `GraphPatch relative (${n} ops) — Accept or Reject`,
+      )
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Propose failed')
     } finally {
@@ -306,18 +409,54 @@ export default function App() {
 
   const doAcceptPatch = async () => {
     if (!pendingPatch) return
+    if (pendingPatch.ops.length === 0) {
+      setPendingPatch(null)
+      setStatus('Nothing to apply (already matches pilot)')
+      return
+    }
     setBusy(true)
     try {
-      // Apply onto empty base if user wants full pilot, else current project
-      const base = project.instances.length === 0
-        ? { ...project, instances: [], bindings: [], capabilities: [] }
-        : project
+      // Relative propose should only add missing ids. If an add still collides
+      // (stale patch / non-relative), fall back to replace-base with confirm.
+      const addIds = new Set(
+        pendingPatch.ops
+          .map(op => {
+            if (op && typeof op === 'object' && (op as { op?: string }).op === 'add_instance') {
+              return (op as { instance?: { id?: string } }).instance?.id
+            }
+            return undefined
+          })
+          .filter((id): id is string => !!id),
+      )
+      const conflicts = project.instances.some(i => addIds.has(i.id))
+      let base: Project = project
+      if (conflicts) {
+        if (!window.confirm('This patch reuses node ids already on the canvas. Replace the current graph?')) {
+          setStatus('Apply cancelled')
+          return
+        }
+        base = {
+          schema_version: project.schema_version || 'wvx.project.v0.1',
+          id: project.id,
+          name: project.name,
+          entrypoint: null,
+          instances: [],
+          bindings: [],
+          capabilities: [],
+          metadata: project.metadata,
+        }
+      }
+
       const res = await applyPatch(base, pendingPatch)
       if (!res.data) throw new Error(res.diagnostics?.join('; ') || 'apply failed')
       setProjectTracked(ensurePositions(res.data.project))
       setValidation(res.data.validation)
       setPendingPatch(null)
-      setStatus(res.ok ? `Applied ${res.data.applied_ops} patch ops` : 'Patch applied with validation errors')
+      setStatus(
+        res.ok
+          ? `Applied ${res.data.applied_ops} patch ops${conflicts ? ' (graph replaced)' : ''}`
+          : 'Patch applied with validation errors',
+      )
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Apply failed')
     } finally {
@@ -427,7 +566,7 @@ export default function App() {
         <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doValidate()}>
           Validate
         </button>
-        <button type="button" className="btn primary" disabled={busy || !serverOk} onClick={() => void doRun()}>
+        <button type="button" className="btn primary" disabled={busy || !serverOk} onClick={() => void doRun()} title="Ctrl+Enter">
           Run
         </button>
         <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
@@ -464,73 +603,124 @@ export default function App() {
         )}
       </div>
 
-      {mode === 'code' ? (
-        <div className="code-panel">
-          <div className="code-toolbar">
-            <span className="muted">Generated Rust (from export). Mapping: WVX node → adapter → call.</span>
-            <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
-              Refresh export
-            </button>
-          </div>
-          <pre>{codeText || '// Click “Export Rust” or “Refresh export” to load generated_pipeline.rs'}</pre>
-        </div>
-      ) : (
-        <div className="workspace">
-          <LibraryPanel onAdd={onAddCapability} serverOk={serverOk} />
-          <GraphCanvas
-            project={project}
-            selection={selection}
-            connectFrom={connectFrom}
-            runHighlight={runHighlight}
-            edgeErrors={edgeErrors}
-            onSelect={setSelection}
-            onMove={(id, pos) => setProjectTracked(p => setInstancePosition(p, id, pos))}
-            onPortClick={onPortClick}
-            onDisconnect={(from, to) => {
-              setProjectTracked(p => disconnect(p, from, to))
-              setSelection(null)
-              setStatus('Binding removed')
-            }}
-          />
-          <Inspector
-            project={project}
-            selection={selection}
-            onSelectImplementation={(id, impl) => setProjectTracked(p => selectImplementation(p, id, impl))}
-            onUpdateConfig={(id, config) => setProjectTracked(p => updateInstanceConfig(p, id, config))}
-            onDeleteInstance={id => {
-              setProjectTracked(p => removeInstance(p, id))
-              setSelection(null)
-            }}
-          />
-        </div>
-      )}
-
-      <div className="bottom">
-        <section>
-          <h3>{mode === 'run' ? 'Run trace' : 'Diagnostics'}</h3>
-          {mode === 'run' && !runResult && <p className="muted">Run the graph to see per-node timings and implementations.</p>}
-          {mode === 'run' && runResult?.traces.map(t => (
-            <div key={`${t.instance_id}-${t.capability}`} className="trace-row">
-              <span className="ms">{t.duration_ms.toFixed(2)} ms</span>
-              <span className={t.error ? 'danger' : 'ok'}>{t.error ? 'ERR' : 'ok'}</span>
-              <span>{t.instance_id}</span>
-              <span className="muted">{t.implementation || t.capability}</span>
+      <div className="main-stack" style={{ ['--bottom-h' as string]: `${bottomH}px` }}>
+        {mode === 'code' ? (
+          <div className="code-panel">
+            <div className="code-toolbar">
+              <span className="muted">Generated Rust (from export). Mapping: WVX node → adapter → call.</span>
+              <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
+                Refresh export
+              </button>
             </div>
-          ))}
-          {allDiagnostics.length === 0 && mode !== 'run' && (
-            <p className="ok">No local type errors on bindings.</p>
-          )}
-          {allDiagnostics.map((d, i) => (
-            <p key={i} className={d.severity === 'error' ? 'danger' : 'muted'}>
-              [{d.code}] {d.message}
-              {d.path ? ` @ ${d.path}` : ''}
-            </p>
-          ))}
-        </section>
-        <section>
-          <h3>Output</h3>
-          <pre className="output-pre">{outputPreview || '—'}</pre>
-        </section>
+            <pre>{codeText || '// Click “Export Rust” or “Refresh export” to load generated_pipeline.rs'}</pre>
+          </div>
+        ) : (
+          <div className="workspace">
+            <LibraryPanel
+              onAdd={onAddCapability}
+              serverOk={serverOk}
+              portTypeFilter={portTypeFilter}
+              portFilterLabel={portFilterLabel}
+              onClearPortFilter={() => {
+                setConnectFrom(null)
+                setStatus('Port filter cleared')
+              }}
+            />
+            <GraphCanvas
+              project={project}
+              selection={selection}
+              connectFrom={connectFrom}
+              runHighlight={runHighlight}
+              edgeErrors={edgeErrors}
+              onSelect={setSelection}
+              onMove={(id, pos) => setProjectTracked(p => setInstancePosition(p, id, pos))}
+              onPortClick={onPortClick}
+              onDisconnect={(from, to) => {
+                setProjectTracked(p => disconnect(p, from, to))
+                setSelection(null)
+                setStatus('Binding removed')
+              }}
+              onDropCapability={(cap, pos) => onAddCapability(cap, pos)}
+            />
+            <Inspector
+              project={project}
+              selection={selection}
+              serverOk={serverOk}
+              busy={busy}
+              onSelectImplementation={(id, impl) => setProjectTracked(p => selectImplementation(p, id, impl))}
+              onUpdateConfig={(id, config) => setProjectTracked(p => updateInstanceConfig(p, id, config))}
+              onDeleteInstance={id => {
+                setProjectTracked(p => removeInstance(p, id))
+                setSelection(null)
+              }}
+              onRunWithImplementation={onRunWithImplementation}
+            />
+          </div>
+        )}
+
+        <div
+          className="v-splitter"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize diagnostics panel"
+          aria-valuenow={bottomH}
+          aria-valuemin={96}
+          aria-valuemax={520}
+          tabIndex={0}
+          onPointerDown={onBottomResizePointerDown}
+          onPointerMove={onBottomResizePointerMove}
+          onPointerUp={onBottomResizePointerUp}
+          onPointerCancel={onBottomResizePointerUp}
+          onKeyDown={e => {
+            if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setBottomH(h => {
+                const n = Math.min(520, h + 16)
+                try { localStorage.setItem('loom-studio.bottomH', String(n)) } catch { /* ignore */ }
+                return n
+              })
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setBottomH(h => {
+                const n = Math.max(96, h - 16)
+                try { localStorage.setItem('loom-studio.bottomH', String(n)) } catch { /* ignore */ }
+                return n
+              })
+            }
+          }}
+        >
+          <span className="v-splitter-grip" aria-hidden />
+        </div>
+
+        <div className="bottom">
+          <section>
+            <h3>{mode === 'run' ? 'Run trace' : 'Diagnostics'}</h3>
+            {mode === 'run' && !runResult && (
+              <p className="muted">Run the graph to see per-node timings and implementations.</p>
+            )}
+            {mode === 'run' && runResult?.traces.map(t => (
+              <div key={`${t.instance_id}-${t.capability}`} className="trace-row">
+                <span className="ms">{t.duration_ms.toFixed(2)} ms</span>
+                <span className={t.error ? 'danger' : 'ok'}>{t.error ? 'ERR' : 'ok'}</span>
+                <span>{t.instance_id}</span>
+                <span className="muted">{t.implementation || t.capability}</span>
+              </div>
+            ))}
+            {allDiagnostics.length === 0 && mode !== 'run' && (
+              <p className="ok">No local type errors on bindings.</p>
+            )}
+            {allDiagnostics.map((d, i) => (
+              <p key={i} className={d.severity === 'error' ? 'danger' : 'muted'}>
+                [{d.code}] {d.message}
+                {d.path ? ` @ ${d.path}` : ''}
+              </p>
+            ))}
+          </section>
+          <section>
+            <h3>Output</h3>
+            <pre className="output-pre">{outputPreview || '—'}</pre>
+          </section>
+        </div>
       </div>
     </div>
   )

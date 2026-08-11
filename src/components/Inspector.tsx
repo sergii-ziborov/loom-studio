@@ -7,17 +7,24 @@ import { capabilityKey } from '../types'
 interface Props {
   project: Project
   selection: Selection
+  serverOk: boolean | null
+  busy?: boolean
   onSelectImplementation: (instanceId: string, impl: string | null) => void
   onUpdateConfig: (instanceId: string, config: Instance['config']) => void
   onDeleteInstance: (instanceId: string) => void
+  /** Swap impl (persist on graph) then run playground. */
+  onRunWithImplementation?: (instanceId: string, impl: string | null) => void
 }
 
 export function Inspector({
   project,
   selection,
+  serverOk,
+  busy = false,
   onSelectImplementation,
   onUpdateConfig,
   onDeleteInstance,
+  onRunWithImplementation,
 }: Props) {
   if (!selection) {
     return (
@@ -59,9 +66,12 @@ export function Inspector({
     <InstanceInspector
       project={project}
       instance={instance}
+      serverOk={serverOk}
+      busy={busy}
       onSelectImplementation={onSelectImplementation}
       onUpdateConfig={onUpdateConfig}
       onDeleteInstance={onDeleteInstance}
+      onRunWithImplementation={onRunWithImplementation}
     />
   )
 }
@@ -69,15 +79,21 @@ export function Inspector({
 function InstanceInspector({
   project,
   instance,
+  serverOk,
+  busy,
   onSelectImplementation,
   onUpdateConfig,
   onDeleteInstance,
+  onRunWithImplementation,
 }: {
   project: Project
   instance: Instance
+  serverOk: boolean | null
+  busy: boolean
   onSelectImplementation: (instanceId: string, impl: string | null) => void
   onUpdateConfig: (instanceId: string, config: Instance['config']) => void
   onDeleteInstance: (instanceId: string) => void
+  onRunWithImplementation?: (instanceId: string, impl: string | null) => void
 }) {
   const cap = findCapability(project, instance.capability)
   const [impls, setImpls] = useState<ImplementationHit[]>([])
@@ -157,7 +173,63 @@ function InstanceInspector({
           </select>
         </div>
 
-        <div className="field">
+        {impls.length > 0 && (
+          <div className="impl-swap">
+            <p className="muted" style={{ marginBottom: 6 }}>
+              Swap implementation (graph stays the same)
+            </p>
+            <div className="impl-swap-list">
+              <button
+                type="button"
+                className={`impl-chip${!instance.implementation ? ' active' : ''}`}
+                disabled={busy}
+                onClick={() => onSelectImplementation(instance.id, null)}
+              >
+                default
+              </button>
+              {impls.map(imp => {
+                const active = instance.implementation === imp.full_id
+                return (
+                  <div key={imp.full_id} className={`impl-row${active ? ' active' : ''}`}>
+                    <button
+                      type="button"
+                      className="impl-chip"
+                      disabled={busy}
+                      title={`${imp.package} · ${imp.source_kind}`}
+                      onClick={() => onSelectImplementation(instance.id, imp.full_id)}
+                    >
+                      {imp.full_id.replace(/@\d+$/, '')}
+                    </button>
+                    {onRunWithImplementation && (
+                      <button
+                        type="button"
+                        className="btn primary impl-run"
+                        disabled={busy || serverOk !== true}
+                        title="Select this impl and run the graph"
+                        onClick={() => onRunWithImplementation(instance.id, imp.full_id)}
+                      >
+                        Run
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+            {onRunWithImplementation && (
+              <button
+                type="button"
+                className="btn primary"
+                style={{ marginTop: 8, width: '100%' }}
+                disabled={busy || serverOk !== true}
+                onClick={() => onRunWithImplementation(instance.id, instance.implementation ?? null)}
+              >
+                Run with current impl
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="field" style={{ marginTop: 12 }}>
           <span>Config (JSON)</span>
           <textarea value={configText} onChange={e => setConfigText(e.target.value)} />
         </div>

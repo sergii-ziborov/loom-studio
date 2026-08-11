@@ -21,17 +21,40 @@ export class ApiError extends Error {
 
 async function parseJson<T>(response: Response): Promise<T> {
   const text = await response.text()
-  if (!response.ok) {
+  let parsed: unknown = null
+  if (text) {
     try {
-      const body = JSON.parse(text) as { diagnostics?: string[]; message?: string }
-      const msg = body.diagnostics?.join('; ') || body.message || text
-      throw new ApiError(msg || response.statusText, response.status)
-    } catch (e) {
-      if (e instanceof ApiError) throw e
-      throw new ApiError(text || response.statusText, response.status)
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = null
     }
   }
-  return JSON.parse(text) as T
+  if (!response.ok) {
+    const body = (parsed && typeof parsed === 'object' ? parsed : {}) as {
+      diagnostics?: string[]
+      message?: string
+      error?: string
+    }
+    const msg =
+      (Array.isArray(body.diagnostics) && body.diagnostics.length
+        ? body.diagnostics.join('; ')
+        : null) ||
+      body.message ||
+      body.error ||
+      (text && text.length < 800 ? text : null) ||
+      `${response.status} ${response.statusText}`
+    throw new ApiError(msg, response.status)
+  }
+  // Bus may return HTTP 200 with ok:false for some soft failures — surface as error
+  // only when the caller expects data and diagnostics are present.
+  if (parsed && typeof parsed === 'object' && 'ok' in parsed) {
+    const bus = parsed as { ok: boolean; diagnostics?: string[]; data?: T }
+    if (bus.ok === false && !bus.data) {
+      const msg = bus.diagnostics?.join('; ') || 'request failed'
+      throw new ApiError(msg, response.status)
+    }
+  }
+  return (parsed ?? JSON.parse(text)) as T
 }
 
 export async function health(signal?: AbortSignal): Promise<boolean> {
@@ -121,11 +144,12 @@ export interface PatchApplyResult {
   applied_ops: number
 }
 
-export async function proposePatch(): Promise<BusResponse<GraphPatch>> {
+/** Propose GraphPatch relative to the current project (server diffs pilot recipe). */
+export async function proposePatch(project?: Project): Promise<BusResponse<GraphPatch>> {
   const res = await fetch('/api/v1/graph/propose_patch', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify(project ? { project } : {}),
   })
   return parseJson(res)
 }

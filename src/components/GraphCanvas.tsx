@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { WVX_CAP_MIME } from './LibraryPanel'
 import {
+  NODE_ACCENT_W,
+  NODE_RX,
+  NODE_TEXT_X,
   NODE_W,
   PORT_R,
   bindingPath,
   ghostPath,
   nodeHeight,
   portY,
+  truncateLabel,
 } from '../model/geometry'
 import { findCapability } from '../model/project'
-import type { PortPath, Project, Selection, UiPosition } from '../types'
+import type { Capability, PortPath, Project, Selection, UiPosition } from '../types'
 import { capabilityKey, portTypeLabel } from '../types'
 
 interface Props {
@@ -23,6 +28,8 @@ interface Props {
   onMove: (id: string, pos: UiPosition) => void
   onPortClick: (path: PortPath, isOutput: boolean) => void
   onDisconnect?: (from: PortPath, to: PortPath) => void
+  /** Drop capability from Library onto canvas at SVG coords. */
+  onDropCapability?: (capability: Capability, position: UiPosition) => void
 }
 
 export function GraphCanvas({
@@ -35,6 +42,7 @@ export function GraphCanvas({
   onMove,
   onPortClick,
   onDisconnect,
+  onDropCapability,
 }: Props) {
   const drag = useRef<{ id: string; ox: number; oy: number; moved: boolean } | null>(null)
   const skipClick = useRef(false)
@@ -131,15 +139,42 @@ export function GraphCanvas({
     ? portAnchor(connectFrom.instance, connectFrom.port, 'out')
     : null
 
+  const onDragOver = (e: ReactDragEvent) => {
+    if (!onDropCapability) return
+    if ([...e.dataTransfer.types].includes(WVX_CAP_MIME) || e.dataTransfer.types.includes('text/plain')) {
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+    }
+  }
+
+  const onDrop = (e: ReactDragEvent) => {
+    if (!onDropCapability) return
+    const raw = e.dataTransfer.getData(WVX_CAP_MIME) || e.dataTransfer.getData('text/plain')
+    if (!raw) return
+    e.preventDefault()
+    try {
+      const cap = JSON.parse(raw) as Capability
+      if (!cap?.id || !cap?.version) return
+      const p = clientToSvg(e.clientX, e.clientY)
+      if (!p) return
+      // Offset so the card center lands near the cursor
+      onDropCapability(cap, { x: Math.max(8, p.x - NODE_W / 2), y: Math.max(8, p.y - 40) })
+    } catch {
+      /* not a capability payload */
+    }
+  }
+
   return (
     <div
       ref={wrapRef}
-      className={`canvas-wrap${connectFrom ? ' connecting' : ''}`}
+      className={`canvas-wrap${connectFrom ? ' connecting' : ''}${onDropCapability ? ' drop-target' : ''}`}
       onPointerDown={e => {
         if (e.target === e.currentTarget || (e.target as Element).classList?.contains('canvas-bg')) {
           onSelect(null)
         }
       }}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
     >
       <svg
         ref={svgRef}
@@ -275,7 +310,13 @@ export function GraphCanvas({
             const selected = selection?.type === 'instance' && selection.id === inst.id
             const connecting = connectFrom?.instance === inst.id
             const ran = runHighlight.has(inst.id)
-            const implShort = (inst.implementation || 'default').replace(/@\d+$/, '')
+            const implShort = truncateLabel(
+              (inst.implementation || 'default').replace(/@\d+$/, ''),
+              26,
+            )
+            const title = truncateLabel(inst.id, 22)
+            const capKey = truncateLabel(capabilityKey(inst.capability), 28)
+            const clipId = `node-clip-${inst.id}`
 
             return (
               <g
@@ -292,13 +333,32 @@ export function GraphCanvas({
                   onSelect({ type: 'instance', id: inst.id })
                 }}
               >
-                <rect className="node-shadow" width={NODE_W} height={h} rx={14} />
-                <rect className="node-body" width={NODE_W} height={h} rx={14} />
-                <rect className="node-accent" width={5} height={h} rx={2} />
-                <text className="node-kind" x={16} y={20}>{cap?.kind ?? 'cap'}</text>
-                <text className="node-title" x={16} y={40}>{inst.id}</text>
-                <text className="node-sub" x={16} y={56}>{capabilityKey(inst.capability)}</text>
-                <text className="node-impl" x={16} y={h - 12}>{implShort}</text>
+                <defs>
+                  <clipPath id={clipId}>
+                    <rect width={NODE_W} height={h} rx={NODE_RX} ry={NODE_RX} />
+                  </clipPath>
+                </defs>
+                <rect className="node-shadow" width={NODE_W} height={h} rx={NODE_RX} ry={NODE_RX} />
+                <rect className="node-body" width={NODE_W} height={h} rx={NODE_RX} ry={NODE_RX} />
+                {/* Accent clipped to the same rounded card — left edge matches body radius. */}
+                <g clipPath={`url(#${clipId})`}>
+                  <rect className="node-accent" x={0} y={0} width={NODE_ACCENT_W} height={h} />
+                </g>
+                <text className="node-kind" x={NODE_TEXT_X} y={18}>
+                  {truncateLabel(cap?.kind ?? 'cap', 18)}
+                </text>
+                <text className="node-title" x={NODE_TEXT_X} y={36}>
+                  {title}
+                  <title>{inst.id}</title>
+                </text>
+                <text className="node-sub" x={NODE_TEXT_X} y={52}>
+                  {capKey}
+                  <title>{capabilityKey(inst.capability)}</title>
+                </text>
+                <text className="node-impl" x={NODE_TEXT_X} y={h - 14}>
+                  {implShort}
+                  <title>{inst.implementation || 'default'}</title>
+                </text>
 
                 {inputs.map((port, idx) => (
                   <g key={`in-${port.id}`} className="port-group">
@@ -312,9 +372,9 @@ export function GraphCanvas({
                         onPortClick({ instance: inst.id, port: port.id }, false)
                       }}
                     />
-                    <text className="port-label in" x={12} y={portY(idx) + 3}>
-                      {port.id}
-                      <title>{portTypeLabel(port.type)}</title>
+                    <text className="port-label in" x={NODE_TEXT_X} y={portY(idx) + 3}>
+                      {truncateLabel(port.id, 12)}
+                      <title>{`${port.id}: ${portTypeLabel(port.type)}`}</title>
                     </text>
                   </g>
                 ))}
@@ -330,9 +390,9 @@ export function GraphCanvas({
                         onPortClick({ instance: inst.id, port: port.id }, true)
                       }}
                     />
-                    <text className="port-label out" x={NODE_W - 12} y={portY(idx) + 3} textAnchor="end">
-                      {port.id}
-                      <title>{portTypeLabel(port.type)}</title>
+                    <text className="port-label out" x={NODE_W - NODE_TEXT_X} y={portY(idx) + 3} textAnchor="end">
+                      {truncateLabel(port.id, 12)}
+                      <title>{`${port.id}: ${portTypeLabel(port.type)}`}</title>
                     </text>
                   </g>
                 ))}

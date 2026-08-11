@@ -1,11 +1,25 @@
 /** Canvas geometry for WVX nodes with typed side ports. */
 
-export const NODE_W = 220
-export const NODE_MIN_H = 96
+export const NODE_W = 228
+export const NODE_MIN_H = 118
 export const PORT_R = 6
-export const PORT_START_Y = 40
-export const PORT_GAP = 18
+/** Leave room for kind + title + capability lines so port labels don't collide. */
+export const PORT_START_Y = 74
+export const PORT_GAP = 22
 export const PORT_LABEL_PAD = 10
+export const NODE_RX = 14
+export const NODE_ACCENT_W = 5
+/** Horizontal padding for text inside the card (past accent strip). */
+export const NODE_TEXT_X = 16
+export const NODE_TEXT_MAX_CHARS = 28
+
+/** Ellipsize long monospaced labels so they stay inside the card. */
+export function truncateLabel(text: string, max = NODE_TEXT_MAX_CHARS): string {
+  const t = text.trim()
+  if (t.length <= max) return t
+  if (max <= 1) return '…'
+  return `${t.slice(0, max - 1)}…`
+}
 
 export interface Point {
   x: number
@@ -14,7 +28,8 @@ export interface Point {
 
 export function nodeHeight(inputCount: number, outputCount: number): number {
   const ports = Math.max(inputCount, outputCount, 1)
-  return Math.max(NODE_MIN_H, PORT_START_Y + ports * PORT_GAP + 16)
+  // Extra space under last port for implementation line.
+  return Math.max(NODE_MIN_H, PORT_START_Y + ports * PORT_GAP + 28)
 }
 
 export function portY(index: number): number {
