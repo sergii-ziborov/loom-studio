@@ -24,6 +24,15 @@ npm run dev
 # http://127.0.0.1:5173  (proxies /api → loom-server)
 ```
 
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` (tsc + vite), and `npm test` on push/PR.
+
+```bash
+npm run build
+npm test
+```
+
 ## What this UI does
 
 | Area | Behavior |
