@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Loom Studio</title>
+<style>
+  :root {
+    font-family: Inter, ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    color: #e9eef8;
+    --bg: #080d16;
+    --surface: #0e1624;
+    --surface-raised: #131e2f;
+    --border: #24344b;
+    --border-strong: #38506f;
+    --muted: #8fa0b8;
+    --subtle: #60738e;
+    --accent: #67d4ff;
+    --success: #5ee2a0;
+    --danger: #ff7386;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: #e9eef8; width: 1440px; height: 900px; overflow: hidden; }
+  .app { height: 100%; display: flex; flex-direction: column; }
+  .header, .toolbar {
+    display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .header { height: 52px; }
+  .toolbar { min-height: 44px; padding: 6px 14px; flex-wrap: wrap; gap: 8px; }
+  .brand {
+    width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+    border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+    background: rgba(75,196,244,.13); color: var(--accent); font-size: 10px; font-weight: 800;
+  }
+  .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+  .brand-text strong { font-size: 13px; }
+  .brand-text span { font-size: 11px; color: var(--muted); }
+  .chip {
+    border: 1px solid var(--border); border-radius: 999px; padding: 3px 9px;
+    font: 600 10px/1.2 ui-monospace, Consolas, monospace; color: var(--muted);
+    background: var(--surface-raised);
+  }
+  .chip.ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+  .spacer { flex: 1; }
+  .btn, .tool {
+    border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised);
+    color: #e9eef8; padding: 6px 11px; font-size: 12px; font-weight: 600;
+  }
+  .btn.primary { background: rgba(75,196,244,.13); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
+  .tool.active { border-color: var(--accent); color: var(--accent); background: rgba(75,196,244,.13); }
+  .mode-tabs { display: flex; gap: 4px; margin-right: 8px; }
+  .workspace {
+    flex: 1; min-height: 0; display: grid; grid-template-columns: 260px 1fr 300px;
+  }
+  .panel { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+  .panel.right { border-right: 0; border-left: 1px solid var(--border); }
+  .panel-head {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+  }
+  .panel-body { padding: 10px 12px; overflow: hidden; flex: 1; font-size: 12px; }
+  .search {
+    width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    background: var(--surface-raised); margin-bottom: 8px; color: var(--muted);
+  }
+  .cap-card {
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised);
+    padding: 10px 10px 10px 12px; margin-bottom: 8px;
+    box-shadow: inset 4px 0 0 0 color-mix(in srgb, var(--accent) 75%, transparent);
+  }
+  .cap-card strong { display: block; font-size: 12px; margin-bottom: 2px; }
+  .cap-card span { display: block; font-size: 11px; color: var(--muted); }
+  .cap-card em { display: block; font-style: normal; font-size: 10px; color: var(--subtle); margin-top: 4px; }
+  .cap-card.selected { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised)); }
+  .canvas {
+    position: relative; background: var(--bg);
+    background-image: radial-gradient(circle, #1c2a3d 1px, transparent 1px);
+    background-size: 24px 24px; overflow: hidden;
+  }
+  .node {
+    position: absolute; width: 200px; border-radius: 14px; background: var(--surface-raised);
+    border: 1.25px solid var(--border-strong); box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    padding: 12px 14px 14px 18px; font-size: 12px;
+  }
+  .node::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+    background: var(--accent); border-radius: 14px 0 0 14px;
+  }
+  .node.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 10px 30px rgba(0,0,0,.4); }
+  .node .k { color: var(--accent); font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .node .t { font-weight: 700; font-size: 13px; margin-top: 4px; }
+  .node .s { color: var(--muted); font: 10px ui-monospace, Consolas, monospace; margin-top: 4px; }
+  .node .i { color: var(--subtle); font: 10px ui-monospace, Consolas, monospace; margin-top: 10px; }
+  .port {
+    position: absolute; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--surface); border: 1.75px solid var(--accent);
+  }
+  .port.in { left: -7px; border-color: #7aa2ff; top: 48px; }
+  .port.out { right: -7px; border-color: var(--success); top: 48px; }
+  svg.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .edge { fill: none; stroke: #4a6384; stroke-width: 2.25; stroke-linecap: round; }
+  .field { margin-bottom: 10px; }
+  .field span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+  .field input, .field select {
+    width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px;
+    background: var(--surface-raised); color: #e9eef8;
+  }
+  .bottom {
+    height: 160px; border-top: 1px solid var(--border); background: var(--surface);
+    display: grid; grid-template-columns: 1fr 1fr;
+  }
+  .bottom section { padding: 10px 12px; overflow: hidden; font: 12px/1.4 ui-monospace, Consolas, monospace; }
+  .bottom section + section { border-left: 1px solid var(--border); }
+  .bottom h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-family: Inter, sans-serif; }
+  .ok { color: var(--success); }
+  .muted { color: var(--muted); }
+  .impl-row { display: flex; gap: 6px; margin: 4px 0; }
+  .impl-chip {
+    flex: 1; text-align: left; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-raised); color: #e9eef8; padding: 6px 8px;
+    font: 11px ui-monospace, Consolas, monospace;
+  }
+  .impl-chip.on { border-color: var(--accent); color: var(--accent); background: rgba(75,196,244,.13); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="brand">LX</div>
+    <div class="brand-text"><strong>Loom Studio</strong><span>JSON pilot pipeline</span></div>
+    <span class="chip ok">loom-server</span>
+    <span class="chip">5 nodes</span>
+    <span class="chip ok">saved</span>
+    <div class="spacer"></div>
+    <span class="muted" style="font-size:12px">Run ok · parse=serde-json.parse-owned@1</span>
+  </header>
+  <div class="toolbar">
+    <div class="mode-tabs">
+      <span class="tool active">Design</span>
+      <span class="tool">Run</span>
+      <span class="tool">Code</span>
+      <span class="tool">Forge</span>
+    </div>
+    <span class="btn">Load pilot</span>
+    <span class="btn primary">Save</span>
+    <span class="btn primary">Run</span>
+    <span class="btn">Propose patch</span>
+    <span class="muted" style="font-size:12px">intent</span>
+    <span class="btn" style="opacity:.9;font-weight:500;min-width:180px;text-align:left;color:var(--muted)">install the pilot json pipeline</span>
+    <span class="btn primary">Propose intent</span>
+  </div>
+  <div class="workspace">
+    <aside class="panel">
+      <div class="panel-head">Library</div>
+      <div class="panel-body">
+        <div class="search">Search: json, bytes, parse…</div>
+        <p class="muted" style="font-size:11px;margin:0 0 8px">Click for details · drag onto canvas</p>
+        <div class="cap-card selected"><strong>data.json.parse</strong><span>data.json.parse@1 · transform</span><em>2 impl(s)</em></div>
+        <div class="cap-card"><strong>data.json.serialize</strong><span>data.json.serialize@1 · transform</span><em>3 impl(s)</em></div>
+        <div class="cap-card"><strong>io.input.bytes</strong><span>io.input.bytes@1 · io</span><em>1 impl(s)</em></div>
+        <div class="cap-card"><strong>data.json.path_set</strong><span>data.json.path_set@1 · transform</span><em>1 impl(s)</em></div>
+      </div>
+    </aside>
+    <div class="canvas">
+      <svg class="edges" viewBox="0 0 1100 520" preserveAspectRatio="none">
+        <path class="edge" d="M 230 180 C 290 180, 290 180, 350 180"/>
+        <path class="edge" d="M 550 180 C 610 180, 610 180, 670 180"/>
+        <path class="edge" d="M 870 180 C 930 180, 930 180, 990 180"/>
+        <path class="edge" d="M 1190 180 C 1250 180, 1250 180, 1280 180" style="display:none"/>
+      </svg>
+      <div class="node" style="left:40px;top:120px">
+        <div class="port out"></div>
+        <div class="k">io</div><div class="t">input</div>
+        <div class="s">io.input.bytes@1</div><div class="i">default</div>
+      </div>
+      <div class="node sel" style="left:280px;top:120px">
+        <div class="port in"></div><div class="port out"></div>
+        <div class="k">transform</div><div class="t">parse</div>
+        <div class="s">data.json.parse@1</div><div class="i">serde-json.parse-owned@1</div>
+      </div>
+      <div class="node" style="left:520px;top:120px">
+        <div class="port in"></div><div class="port out"></div>
+        <div class="k">transform</div><div class="t">path_set</div>
+        <div class="s">data.json.path_set@1</div><div class="i">wvx.reference.path-set@1</div>
+      </div>
+      <div class="node" style="left:760px;top:120px">
+        <div class="port in"></div><div class="port out"></div>
+        <div class="k">transform</div><div class="t">serialize</div>
+        <div class="s">data.json.serialize@1</div><div class="i">serde-json.serialize@1</div>
+      </div>
+      <div class="node" style="left:1000px;top:120px">
+        <div class="port in"></div>
+        <div class="k">io</div><div class="t">output</div>
+        <div class="s">io.output.bytes@1</div><div class="i">default</div>
+      </div>
+      <!-- edge lines via absolute svg overlay sized to canvas -->
+      <svg style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#4a6384"/></marker>
+        </defs>
+        <path d="M240,168 C300,168 300,168 280,168" stroke="#4a6384" stroke-width="2.25" fill="none" marker-end="url(#arr)"/>
+        <!-- fix edges properly between node centers -->
+        <path d="M 240 168 C 260 168, 260 168, 280 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
+        <path d="M 480 168 C 500 168, 500 168, 520 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
+        <path d="M 720 168 C 740 168, 740 168, 760 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
+        <path d="M 960 168 C 980 168, 980 168, 1000 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
+      </svg>
+    </div>
+    <aside class="panel right">
+      <div class="panel-head">Instance</div>
+      <div class="panel-body">
+        <div class="field"><span>ID</span><input value="parse" readonly/></div>
+        <div class="field"><span>Capability</span><input value="data.json.parse@1" readonly/></div>
+        <p class="muted" style="margin:0 0 10px">bytes → value</p>
+        <div class="field"><span>Implementation</span>
+          <select><option>serde-json.parse-owned@1</option></select>
+        </div>
+        <p class="muted" style="margin:8px 0 6px">Swap implementation (graph stays the same)</p>
+        <div class="impl-row"><span class="impl-chip on">serde-json.parse-owned</span><span class="btn primary" style="padding:5px 9px;font-size:11px">Run</span></div>
+        <div class="impl-row"><span class="impl-chip">wvx.reference.json-parse</span><span class="btn primary" style="padding:5px 9px;font-size:11px">Run</span></div>
+        <div class="impl-row"><span class="impl-chip">json-crate.parse</span><span class="btn primary" style="padding:5px 9px;font-size:11px">Run</span></div>
+        <span class="btn primary" style="margin-top:10px;display:inline-block;width:100%;text-align:center">Run with current impl</span>
+      </div>
+    </aside>
+  </div>
+  <div class="bottom">
+    <section>
+      <h3>Run trace</h3>
+      <div><span class="muted">0.00 ms</span> <span class="ok">ok</span> input <span class="muted">io.input.bytes@1</span></div>
+      <div><span class="muted">0.05 ms</span> <span class="ok">ok</span> parse <span class="muted">serde-json.parse-owned@1</span></div>
+      <div><span class="muted">0.01 ms</span> <span class="ok">ok</span> path_set <span class="muted">wvx.reference.path-set@1</span></div>
+      <div><span class="muted">0.01 ms</span> <span class="ok">ok</span> serialize <span class="muted">serde-json.serialize@1</span></div>
+      <div><span class="muted">0.00 ms</span> <span class="ok">ok</span> output <span class="muted">io.output.bytes@1</span></div>
+    </section>
+    <section>
+      <h3>Output</h3>
+      <pre style="margin:0;white-space:pre-wrap">{
+  "hello": "world",
+  "tag": "loom"
+}</pre>
+    </section>
+  </div>
+</div>
+</body>
+</html>
