@@ -38,6 +38,13 @@ npm run dev
 The Studio does **not** own semantic truth. Validation, run, registry, and export
 are performed by `loom-server` / `wvx-command-bus`.
 
+### Canvas tips
+
+- **Green ports** = outputs, **blue ports** = inputs
+- Click output → input to bind; **Esc** cancels connect
+- **Double-click** an edge (or Delete) to remove a binding
+- **Auto-layout** arranges the graph left-to-right from bindings
+
 ## Project layout
 
 ```text

@@ -17,9 +17,10 @@
   --success: #5ee2a0;
   --warning: #f7be64;
   --danger: #ff7386;
+  --edge: #4a6384;
+  --edge-active: #67d4ff;
+  --edge-run: #5ee2a0;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.32);
-  --node-w: 200px;
-  --node-h: 88px;
 }
 
 * { box-sizing: border-box; }
@@ -31,11 +32,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
+code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.92em; }
 
 .app {
   height: 100%;
   display: grid;
-  grid-template-rows: 52px 44px minmax(0, 1fr) minmax(140px, 28%);
+  grid-template-rows: 52px 44px minmax(0, 1fr) minmax(150px, 26%);
   background: var(--bg);
 }
 
@@ -100,34 +102,145 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .cap-card span { display: block; font-size: 11px; color: var(--muted); }
 .cap-card em { font-style: normal; font-size: 10px; color: var(--subtle); }
 
+/* ---- Canvas ---- */
 .canvas-wrap {
   position: relative; min-height: 0; overflow: auto;
-  background:
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--border) 70%, transparent) 1px, transparent 0) 0 0 / 20px 20px,
-    var(--bg);
+  background: var(--bg);
 }
-.canvas-svg { display: block; min-width: 1200px; min-height: 700px; }
+.canvas-wrap.connecting { cursor: crosshair; }
+.canvas-svg { display: block; }
+.grid-dot { fill: #1c2a3d; }
+.canvas-bg { pointer-events: all; }
 
-.node {
-  cursor: grab;
+.arrow-head { fill: #4a6384; }
+.arrow-head.active { fill: #67d4ff; }
+.arrow-head.run { fill: #5ee2a0; }
+
+.edge-group { cursor: pointer; }
+.edge-hit {
+  fill: none; stroke: transparent; stroke-width: 14;
 }
-.node.selected .node-body {
-  stroke: var(--accent); stroke-width: 2;
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 35%, transparent));
+.edge-line {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.edge-group.selected .edge-line {
+  stroke: var(--edge-active);
+  stroke-width: 2.75;
+}
+.edge-group.ran .edge-line {
+  stroke: var(--edge-run);
+}
+.edge-port-label {
+  fill: var(--subtle);
+  font-size: 9px;
+  font-family: ui-monospace, Consolas, monospace;
+  pointer-events: none;
+  opacity: 0.85;
+}
+.edge-group:hover .edge-port-label,
+.edge-group.selected .edge-port-label {
+  fill: var(--accent);
+  opacity: 1;
+}
+.edge-ghost {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.node { cursor: grab; }
+.node:active { cursor: grabbing; }
+.node-shadow {
+  fill: rgba(0, 0, 0, 0.28);
+  transform: translate(2px, 3px);
+  pointer-events: none;
 }
 .node-body {
-  fill: var(--surface-raised); stroke: var(--border-strong); stroke-width: 1.25; rx: 12;
+  fill: var(--surface-raised);
+  stroke: var(--border-strong);
+  stroke-width: 1.25;
 }
-.node-title { fill: var(--text); font-size: 12px; font-weight: 700; }
-.node-sub { fill: var(--muted); font-size: 10px; }
-.node-kind { fill: var(--accent); font-size: 9px; font-weight: 700; letter-spacing: 0.04em; }
+.node.selected .node-body {
+  stroke: var(--accent);
+  stroke-width: 2;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 30%, transparent));
+}
+.node.ran .node-body {
+  stroke: color-mix(in srgb, var(--success) 55%, var(--border-strong));
+}
+.node-accent {
+  fill: var(--accent);
+  opacity: 0.85;
+}
+.node-kind {
+  fill: var(--accent);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.node-title {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.node-sub {
+  fill: var(--muted);
+  font-size: 10px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.node-impl {
+  fill: var(--subtle);
+  font-size: 10px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
 .port {
-  fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; cursor: crosshair;
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  cursor: crosshair;
+  transition: r 0.08s ease;
 }
+.port.in { stroke: #7aa2ff; }
 .port.out { stroke: var(--success); }
-.edge { fill: none; stroke: var(--border-strong); stroke-width: 2; }
-.edge.selected { stroke: var(--accent); }
-.edge-run { stroke: var(--success); stroke-width: 2.5; }
+.port.hot { stroke: var(--warning); stroke-width: 2.25; }
+.port.active {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.port:hover { r: 7.5; }
+.port-label {
+  fill: var(--subtle);
+  font-size: 9px;
+  font-family: ui-monospace, Consolas, monospace;
+  pointer-events: none;
+}
+.port-label.in { fill: #9bb6ff; }
+.port-label.out { fill: color-mix(in srgb, var(--success) 80%, white); }
+
+.canvas-empty {
+  position: absolute; inset: 0; display: grid; place-content: center; gap: 6px;
+  text-align: center; pointer-events: none; color: var(--muted);
+}
+.canvas-empty strong { color: var(--text); font-size: 14px; }
+.connect-hint {
+  position: absolute; left: 12px; bottom: 12px;
+  padding: 8px 12px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--surface) 92%, var(--accent));
+  color: var(--text); font-size: 12px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
 
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12px; }
 .field span { color: var(--muted); font-size: 11px; }
@@ -148,7 +261,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .bottom h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .trace-row {
   display: grid; grid-template-columns: 72px 40px 1fr 1.2fr; gap: 8px;
-  font: 12px/1.35 ui-monospace, Consolas, monospace; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  font: 12px/1.35 ui-monospace, Consolas, monospace; padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 .trace-row .ms { color: var(--muted); }
 .output-pre {

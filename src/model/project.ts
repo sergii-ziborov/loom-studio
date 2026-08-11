@@ -112,7 +112,59 @@ export function disconnect(project: Project, from: PortPath, to: PortPath): Proj
 export function layoutFallback(index: number): UiPosition {
   const col = index % 4
   const row = Math.floor(index / 4)
-  return { x: 48 + col * 240, y: 48 + row * 140 }
+  return { x: 48 + col * 260, y: 48 + row * 150 }
+}
+
+/** Simple left-to-right layered layout from bindings (Kahn). */
+export function autoLayout(project: Project): Project {
+  const ids = project.instances.map(i => i.id)
+  const indeg = new Map(ids.map(id => [id, 0]))
+  const out = new Map(ids.map(id => [id, [] as string[]]))
+  for (const b of project.bindings) {
+    if (b.from.instance === b.to.instance) continue
+    if (!indeg.has(b.from.instance) || !indeg.has(b.to.instance)) continue
+    out.get(b.from.instance)!.push(b.to.instance)
+    indeg.set(b.to.instance, (indeg.get(b.to.instance) ?? 0) + 1)
+  }
+  const q = ids.filter(id => (indeg.get(id) ?? 0) === 0).sort()
+  const order: string[] = []
+  const layer = new Map<string, number>()
+  for (const id of q) layer.set(id, 0)
+  while (q.length) {
+    const id = q.shift()!
+    order.push(id)
+    const L = layer.get(id) ?? 0
+    for (const n of (out.get(id) ?? []).sort()) {
+      layer.set(n, Math.max(layer.get(n) ?? 0, L + 1))
+      indeg.set(n, (indeg.get(n) ?? 1) - 1)
+      if (indeg.get(n) === 0) q.push(n)
+    }
+  }
+  for (const id of ids) {
+    if (!order.includes(id)) {
+      order.push(id)
+      layer.set(id, 0)
+    }
+  }
+  const byLayer = new Map<number, string[]>()
+  for (const id of order) {
+    const L = layer.get(id) ?? 0
+    if (!byLayer.has(L)) byLayer.set(L, [])
+    byLayer.get(L)!.push(id)
+  }
+  const positions = new Map<string, UiPosition>()
+  for (const [L, list] of [...byLayer.entries()].sort((a, b) => a[0] - b[0])) {
+    list.forEach((id, row) => {
+      positions.set(id, { x: 48 + L * 280, y: 48 + row * 150 })
+    })
+  }
+  return {
+    ...project,
+    instances: project.instances.map(i => ({
+      ...i,
+      ui: positions.get(i.id) ?? i.ui ?? layoutFallback(0),
+    })),
+  }
 }
 
 export function ensurePositions(project: Project): Project {

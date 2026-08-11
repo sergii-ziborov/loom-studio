@@ -1,11 +1,16 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import {
+  NODE_W,
+  PORT_R,
+  bindingPath,
+  ghostPath,
+  nodeHeight,
+  portY,
+} from '../model/geometry'
 import { findCapability } from '../model/project'
 import type { PortPath, Project, Selection, UiPosition } from '../types'
 import { capabilityKey, portTypeLabel } from '../types'
-
-const NODE_W = 200
-const NODE_H = 88
 
 interface Props {
   project: Project
@@ -15,6 +20,7 @@ interface Props {
   onSelect: (sel: Selection) => void
   onMove: (id: string, pos: UiPosition) => void
   onPortClick: (path: PortPath, isOutput: boolean) => void
+  onDisconnect?: (from: PortPath, to: PortPath) => void
 }
 
 export function GraphCanvas({
@@ -25,15 +31,33 @@ export function GraphCanvas({
   onSelect,
   onMove,
   onPortClick,
+  onDisconnect,
 }: Props) {
-  const drag = useRef<{ id: string; ox: number; oy: number } | null>(null)
-  const [, bump] = useState(0)
+  const drag = useRef<{ id: string; ox: number; oy: number; moved: boolean } | null>(null)
+  const skipClick = useRef(false)
   const svgRef = useRef<SVGSVGElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  const [, bump] = useState(0)
 
   const nodeMap = useMemo(
     () => new Map(project.instances.map(i => [i.id, i])),
     [project.instances],
   )
+
+  const bounds = useMemo(() => {
+    let maxX = 900
+    let maxY = 560
+    for (const inst of project.instances) {
+      const cap = findCapability(project, inst.capability)
+      const h = nodeHeight(cap?.inputs.length ?? 0, cap?.outputs.length ?? 0)
+      const x = (inst.ui?.x ?? 0) + NODE_W + 80
+      const y = (inst.ui?.y ?? 0) + h + 80
+      maxX = Math.max(maxX, x)
+      maxY = Math.max(maxY, y)
+    }
+    return { w: maxX, h: maxY }
+  }, [project])
 
   const clientToSvg = useCallback((clientX: number, clientY: number): UiPosition | null => {
     const svg = svgRef.current
@@ -47,134 +71,266 @@ export function GraphCanvas({
     return { x: p.x, y: p.y }
   }, [])
 
-  const onPointerMove = useCallback((e: PointerEvent) => {
-    const d = drag.current
-    if (!d) return
-    const p = clientToSvg(e.clientX, e.clientY)
-    if (!p) return
-    onMove(d.id, { x: p.x - d.ox, y: p.y - d.oy })
-  }, [clientToSvg, onMove])
+  const portAnchor = useCallback((
+    instanceId: string,
+    portId: string,
+    side: 'in' | 'out',
+  ): { x: number; y: number } | null => {
+    const inst = nodeMap.get(instanceId)
+    if (!inst?.ui) return null
+    const cap = findCapability(project, inst.capability)
+    const list = side === 'out' ? cap?.outputs ?? [] : cap?.inputs ?? []
+    let idx = list.findIndex(p => p.id === portId)
+    if (idx < 0) idx = 0
+    return {
+      x: inst.ui.x + (side === 'out' ? NODE_W : 0),
+      y: inst.ui.y + portY(idx),
+    }
+  }, [nodeMap, project])
 
-  const onPointerUp = useCallback(() => {
-    drag.current = null
-    window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('pointerup', onPointerUp)
-    bump(n => n + 1)
-  }, [onPointerMove])
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = drag.current
+      const p = clientToSvg(e.clientX, e.clientY)
+      if (connectFrom && p) setCursor(p)
+      if (!d || !p) return
+      d.moved = true
+      onMove(d.id, { x: Math.max(8, p.x - d.ox), y: Math.max(8, p.y - d.oy) })
+    }
+    const up = () => {
+      if (drag.current?.moved) skipClick.current = true
+      drag.current = null
+      bump(n => n + 1)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+  }, [clientToSvg, connectFrom, onMove])
 
   const startDrag = (id: string, e: ReactPointerEvent) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || connectFrom) return
     const inst = nodeMap.get(id)
     const pos = inst?.ui ?? { x: 0, y: 0 }
     const p = clientToSvg(e.clientX, e.clientY)
     if (!p) return
     e.preventDefault()
     e.stopPropagation()
-    drag.current = { id, ox: p.x - pos.x, oy: p.y - pos.y }
-    window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerUp)
+    drag.current = { id, ox: p.x - pos.x, oy: p.y - pos.y, moved: false }
     onSelect({ type: 'instance', id })
   }
 
+  const ghostFrom = connectFrom
+    ? portAnchor(connectFrom.instance, connectFrom.port, 'out')
+    : null
+
   return (
-    <div className="canvas-wrap" onPointerDown={() => onSelect(null)}>
-      <svg ref={svgRef} className="canvas-svg" width={1400} height={900}>
+    <div
+      ref={wrapRef}
+      className={`canvas-wrap${connectFrom ? ' connecting' : ''}`}
+      onPointerDown={e => {
+        if (e.target === e.currentTarget || (e.target as Element).classList?.contains('canvas-bg')) {
+          onSelect(null)
+        }
+      }}
+    >
+      <svg
+        ref={svgRef}
+        className="canvas-svg"
+        width={bounds.w}
+        height={bounds.h}
+        viewBox={`0 0 ${bounds.w} ${bounds.h}`}
+        role="application"
+        aria-label="WVX graph canvas"
+      >
         <defs>
-          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border-strong)" />
+          <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="1" className="grid-dot" />
+          </pattern>
+          {/* Solid fill — CSS variables often fail inside SVG markers */}
+          <marker
+            id="arrow"
+            viewBox="0 0 12 12"
+            refX="10"
+            refY="6"
+            markerWidth="8"
+            markerHeight="8"
+            orient="auto"
+            markerUnits="strokeWidth"
+          >
+            <path d="M 0 1 L 10 6 L 0 11 z" className="arrow-head" />
+          </marker>
+          <marker
+            id="arrow-active"
+            viewBox="0 0 12 12"
+            refX="10"
+            refY="6"
+            markerWidth="8"
+            markerHeight="8"
+            orient="auto"
+            markerUnits="strokeWidth"
+          >
+            <path d="M 0 1 L 10 6 L 0 11 z" className="arrow-head active" />
+          </marker>
+          <marker
+            id="arrow-run"
+            viewBox="0 0 12 12"
+            refX="10"
+            refY="6"
+            markerWidth="8"
+            markerHeight="8"
+            orient="auto"
+            markerUnits="strokeWidth"
+          >
+            <path d="M 0 1 L 10 6 L 0 11 z" className="arrow-head run" />
           </marker>
         </defs>
 
-        {project.bindings.map((b, i) => {
-          const from = nodeMap.get(b.from.instance)
-          const to = nodeMap.get(b.to.instance)
-          if (!from?.ui || !to?.ui) return null
-          const fromCap = findCapability(project, from.capability)
-          const toCap = findCapability(project, to.capability)
-          const fromOutIdx = Math.max(0, fromCap?.outputs.findIndex(p => p.id === b.from.port) ?? 0)
-          const toInIdx = Math.max(0, toCap?.inputs.findIndex(p => p.id === b.to.port) ?? 0)
-          const x1 = from.ui.x + NODE_W
-          const y1 = from.ui.y + 36 + fromOutIdx * 16
-          const x2 = to.ui.x
-          const y2 = to.ui.y + 36 + toInIdx * 16
-          const mx = (x1 + x2) / 2
-          const key = `${b.from.instance}.${b.from.port}->${b.to.instance}.${b.to.port}`
-          const selected = selection?.type === 'binding'
-            && selection.from === `${b.from.instance}.${b.from.port}`
-            && selection.to === `${b.to.instance}.${b.to.port}`
-          const ran = runHighlight.has(b.from.instance) && runHighlight.has(b.to.instance)
-          return (
+        <rect className="canvas-bg" x={0} y={0} width={bounds.w} height={bounds.h} fill="url(#dot-grid)" />
+
+        {/* Edges under nodes */}
+        <g className="edges-layer">
+          {project.bindings.map((b, i) => {
+            const fromPt = portAnchor(b.from.instance, b.from.port, 'out')
+            const toPt = portAnchor(b.to.instance, b.to.port, 'in')
+            if (!fromPt || !toPt) return null
+            const geo = bindingPath(fromPt, toPt)
+            const fromKey = `${b.from.instance}.${b.from.port}`
+            const toKey = `${b.to.instance}.${b.to.port}`
+            const selected = selection?.type === 'binding'
+              && selection.from === fromKey
+              && selection.to === toKey
+            const ran = runHighlight.has(b.from.instance) && runHighlight.has(b.to.instance)
+            const marker = selected ? 'url(#arrow-active)' : ran ? 'url(#arrow-run)' : 'url(#arrow)'
+            return (
+              <g
+                key={`${fromKey}->${toKey}-${i}`}
+                className={`edge-group${selected ? ' selected' : ''}${ran ? ' ran' : ''}`}
+                onPointerDown={e => {
+                  e.stopPropagation()
+                  onSelect({ type: 'binding', from: fromKey, to: toKey })
+                }}
+                onDoubleClick={e => {
+                  e.stopPropagation()
+                  onDisconnect?.(b.from, b.to)
+                }}
+              >
+                <path d={geo.d} className="edge-hit" />
+                <path d={geo.d} className="edge-line" markerEnd={marker} />
+                <text
+                  className="edge-port-label"
+                  x={geo.label.x}
+                  y={geo.label.y - 8}
+                  textAnchor="middle"
+                >
+                  {b.from.port} → {b.to.port}
+                </text>
+              </g>
+            )
+          })}
+
+          {ghostFrom && cursor && (
             <path
-              key={`${key}-${i}`}
-              className={`edge${selected ? ' selected' : ''}${ran ? ' edge-run' : ''}`}
-              d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
-              markerEnd="url(#arrow)"
-              onPointerDown={e => {
-                e.stopPropagation()
-                onSelect({
-                  type: 'binding',
-                  from: `${b.from.instance}.${b.from.port}`,
-                  to: `${b.to.instance}.${b.to.port}`,
-                })
-              }}
+              className="edge-ghost"
+              d={ghostPath(ghostFrom, cursor)}
+              markerEnd="url(#arrow-active)"
             />
-          )
-        })}
+          )}
+        </g>
 
-        {project.instances.map(inst => {
-          const pos = inst.ui ?? { x: 40, y: 40 }
-          const cap = findCapability(project, inst.capability)
-          const selected = selection?.type === 'instance' && selection.id === inst.id
-          const connecting = connectFrom?.instance === inst.id
-          return (
-            <g
-              key={inst.id}
-              className={`node${selected || connecting ? ' selected' : ''}`}
-              transform={`translate(${pos.x} ${pos.y})`}
-              onPointerDown={e => startDrag(inst.id, e)}
-            >
-              <rect className="node-body" width={NODE_W} height={NODE_H} />
-              <text className="node-kind" x={12} y={18}>{cap?.kind ?? 'cap'}</text>
-              <text className="node-title" x={12} y={38}>{inst.id}</text>
-              <text className="node-sub" x={12} y={54}>{capabilityKey(inst.capability)}</text>
-              <text className="node-sub" x={12} y={70}>
-                {(inst.implementation || 'default').replace(/@1$/, '')}
-              </text>
+        <g className="nodes-layer">
+          {project.instances.map(inst => {
+            const pos = inst.ui ?? { x: 40, y: 40 }
+            const cap = findCapability(project, inst.capability)
+            const inputs = cap?.inputs ?? []
+            const outputs = cap?.outputs ?? []
+            const h = nodeHeight(inputs.length, outputs.length)
+            const selected = selection?.type === 'instance' && selection.id === inst.id
+            const connecting = connectFrom?.instance === inst.id
+            const ran = runHighlight.has(inst.id)
+            const implShort = (inst.implementation || 'default').replace(/@\d+$/, '')
 
-              {(cap?.inputs ?? []).map((port, idx) => (
-                <circle
-                  key={`in-${port.id}`}
-                  className="port"
-                  cx={0}
-                  cy={36 + idx * 16}
-                  r={5}
-                  onPointerDown={e => {
-                    e.stopPropagation()
-                    onPortClick({ instance: inst.id, port: port.id }, false)
-                  }}
-                >
-                  <title>{`in ${port.id}: ${portTypeLabel(port.type)}`}</title>
-                </circle>
-              ))}
-              {(cap?.outputs ?? []).map((port, idx) => (
-                <circle
-                  key={`out-${port.id}`}
-                  className="port out"
-                  cx={NODE_W}
-                  cy={36 + idx * 16}
-                  r={5}
-                  onPointerDown={e => {
-                    e.stopPropagation()
-                    onPortClick({ instance: inst.id, port: port.id }, true)
-                  }}
-                >
-                  <title>{`out ${port.id}: ${portTypeLabel(port.type)}`}</title>
-                </circle>
-              ))}
-            </g>
-          )
-        })}
+            return (
+              <g
+                key={inst.id}
+                className={`node${selected || connecting ? ' selected' : ''}${ran ? ' ran' : ''}`}
+                transform={`translate(${pos.x} ${pos.y})`}
+                onPointerDown={e => startDrag(inst.id, e)}
+                onClick={e => {
+                  e.stopPropagation()
+                  if (skipClick.current) {
+                    skipClick.current = false
+                    return
+                  }
+                  onSelect({ type: 'instance', id: inst.id })
+                }}
+              >
+                <rect className="node-shadow" width={NODE_W} height={h} rx={14} />
+                <rect className="node-body" width={NODE_W} height={h} rx={14} />
+                <rect className="node-accent" width={5} height={h} rx={2} />
+                <text className="node-kind" x={16} y={20}>{cap?.kind ?? 'cap'}</text>
+                <text className="node-title" x={16} y={40}>{inst.id}</text>
+                <text className="node-sub" x={16} y={56}>{capabilityKey(inst.capability)}</text>
+                <text className="node-impl" x={16} y={h - 12}>{implShort}</text>
+
+                {inputs.map((port, idx) => (
+                  <g key={`in-${port.id}`} className="port-group">
+                    <circle
+                      className={`port in${connectFrom ? ' hot' : ''}`}
+                      cx={0}
+                      cy={portY(idx)}
+                      r={PORT_R}
+                      onPointerDown={e => {
+                        e.stopPropagation()
+                        onPortClick({ instance: inst.id, port: port.id }, false)
+                      }}
+                    />
+                    <text className="port-label in" x={12} y={portY(idx) + 3}>
+                      {port.id}
+                      <title>{portTypeLabel(port.type)}</title>
+                    </text>
+                  </g>
+                ))}
+                {outputs.map((port, idx) => (
+                  <g key={`out-${port.id}`} className="port-group">
+                    <circle
+                      className={`port out${connectFrom?.instance === inst.id && connectFrom.port === port.id ? ' active' : ''}`}
+                      cx={NODE_W}
+                      cy={portY(idx)}
+                      r={PORT_R}
+                      onPointerDown={e => {
+                        e.stopPropagation()
+                        onPortClick({ instance: inst.id, port: port.id }, true)
+                      }}
+                    />
+                    <text className="port-label out" x={NODE_W - 12} y={portY(idx) + 3} textAnchor="end">
+                      {port.id}
+                      <title>{portTypeLabel(port.type)}</title>
+                    </text>
+                  </g>
+                ))}
+              </g>
+            )
+          })}
+        </g>
       </svg>
+
+      {project.instances.length === 0 && (
+        <div className="canvas-empty">
+          <strong>Empty graph</strong>
+          <span>Add a capability from the library, or load the pilot fixture.</span>
+        </div>
+      )}
+      {connectFrom && (
+        <div className="connect-hint">
+          Connecting <code>{connectFrom.instance}.{connectFrom.port}</code>
+          {' '}→ click an input port · Esc to cancel · double-click edge to remove
+        </div>
+      )}
     </div>
   )
 }

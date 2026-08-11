@@ -11,7 +11,9 @@ import { LibraryPanel } from './components/LibraryPanel'
 import pilotFixture from './fixtures/pilot-json-pipeline.wvx.json'
 import {
   addInstanceFromCapability,
+  autoLayout,
   connect,
+  disconnect,
   ensurePositions,
   layoutFallback,
   removeInstance,
@@ -64,6 +66,33 @@ export default function App() {
       window.clearInterval(id)
     }
   }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConnectFrom(null)
+        setStatus('Connect cancelled')
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'binding') {
+        const [fi, fp] = selection.from.split('.')
+        const [ti, tp] = selection.to.split('.')
+        if (fi && fp && ti && tp) {
+          setProject(p => disconnect(p, { instance: fi, port: fp }, { instance: ti, port: tp }))
+          setSelection(null)
+          setStatus('Binding removed')
+        }
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'instance') {
+        const tag = (e.target as HTMLElement)?.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+        setProject(p => removeInstance(p, selection.id))
+        setSelection(null)
+        setStatus('Instance removed')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selection])
 
   const runHighlight = useMemo(() => {
     const set = new Set<string>()
@@ -191,6 +220,16 @@ export default function App() {
         <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
           Export Rust
         </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            setProject(p => autoLayout(p))
+            setStatus('Auto-layout applied')
+          }}
+        >
+          Auto-layout
+        </button>
         {connectFrom && (
           <button type="button" className="tool active" onClick={() => { setConnectFrom(null); setStatus('Connect cancelled') }}>
             Connecting {connectFrom.instance}.{connectFrom.port} ×
@@ -217,6 +256,11 @@ export default function App() {
           onSelect={setSelection}
           onMove={(id, pos) => setProject(p => setInstancePosition(p, id, pos))}
           onPortClick={onPortClick}
+          onDisconnect={(from, to) => {
+            setProject(p => disconnect(p, from, to))
+            setSelection(null)
+            setStatus('Binding removed')
+          }}
         />
         <Inspector
           project={project}
