@@ -1,27 +1,34 @@
 # Loom Studio
 
-Visual frontend for **Weavatrix Loom** — design typed capability graphs, swap
-implementations, run the playground, and export Rust via the Loom HTTP API.
+Visual frontend for **[Weavatrix Loom](https://github.com/sergii-ziborov/weavatrix-loom)** —
+design typed capability graphs, swap implementations, run the playground, propose
+GraphPatch (rule or intent), inspect Forge inventory, and export Rust via the Loom HTTP API.
 
-> **Status:** `0.1` pilot UI for the JSON pipeline vertical slice.
+> **Status:** public **v0.1 pilot UI** for the JSON pipeline vertical slice.
 
 ## Requirements
 
 - Node 20+
-- A running Loom server (from `weavatrix-loom`):
+- A running Loom server from [`weavatrix-loom`](https://github.com/sergii-ziborov/weavatrix-loom):
 
 ```bash
 cd ../weavatrix-loom
+# optional for LLM intent only:
+# $env:XAI_API_KEY = "xai-..."   # Windows PowerShell — never commit this
 cargo run -p loom-server
 # listens on http://127.0.0.1:43917
 ```
+
+**API keys:** Studio never stores or ships `XAI_API_KEY`. Optional LLM GraphPatch uses
+the key only on **loom-server**. All core features (run, validate, export, library,
+Forge inventory, heuristic intents) work **without** any cloud key.
 
 ## Develop
 
 ```bash
 npm install
 npm run dev
-# http://127.0.0.1:5173  (proxies /api → loom-server)
+# http://127.0.0.1:5173  (proxies /api and /health → loom-server)
 ```
 
 ## CI
@@ -37,20 +44,24 @@ npm test
 
 | Area | Behavior |
 | --- | --- |
-| **Library** | Search registry capabilities; add instances to the canvas |
-| **Canvas** | Typed WVX graph (instances + bindings); drag nodes |
-| **Inspector** | Contract, implementation picker, config JSON |
-| **Run** | Playground execute + per-node trace |
+| **Library** | Search registry; click for details; **Add** or **drag** to canvas |
+| **Canvas** | Typed WVX graph; ports, edges, drop-from-library |
+| **Inspector** | Contract, multi-impl picker + **Run** per impl, config JSON |
+| **Run** | Playground execute + per-node trace (Ctrl+Enter) |
 | **Validate** | Structural/type validation via the server |
-| **Export** | Download generated Rust package sources (in-memory export) |
+| **Export** | Generated Rust sources (Code mode) |
+| **Propose patch** | Relative pilot GraphPatch |
+| **Propose intent** | Heuristic / optional LLM → GraphPatch ops only (Accept/Reject) |
+| **Forge** | Static crate inventory + public API extract (path on server host) |
 
-The Studio does **not** own semantic truth. Validation, run, registry, and export
-are performed by `loom-server` / `wvx-command-bus`.
+The Studio does **not** own semantic truth. Validation, run, registry, export, and
+patches are performed by `loom-server` / `wvx-command-bus`.
 
 ### Canvas tips
 
 - **Green ports** = outputs, **blue ports** = inputs
 - Click output → input to bind; **Esc** cancels connect
+- Output port also filters Library by compatible input type
 - **Double-click** an edge (or Delete) to remove a binding
 - **Auto-layout** arranges the graph left-to-right from bindings
 
@@ -67,10 +78,14 @@ are performed by `loom-server` / `wvx-command-bus`.
 ```text
 src/
   api/          # HTTP client to loom-server
-  components/   # shell, canvas, library, inspector, run panel
+  components/   # canvas, library, inspector, forge, shell
   model/        # pure graph helpers
   fixtures/     # pilot JSON pipeline
 ```
+
+## Related
+
+- Platform / CLI / docs: [weavatrix-loom](https://github.com/sergii-ziborov/weavatrix-loom)
 
 ## License
 
