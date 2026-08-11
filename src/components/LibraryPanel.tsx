@@ -4,9 +4,11 @@ import type { Capability, CapabilityHit, RegistrySummary } from '../types'
 
 interface Props {
   onAdd: (capability: Capability) => void
+  /** When false, do not hit the API (avoids 502 spam while loom-server is down). */
+  serverOk: boolean | null
 }
 
-export function LibraryPanel({ onAdd }: Props) {
+export function LibraryPanel({ onAdd, serverOk }: Props) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<CapabilityHit[]>([])
   const [summary, setSummary] = useState<RegistrySummary | null>(null)
@@ -14,6 +16,13 @@ export function LibraryPanel({ onAdd }: Props) {
   const [busy, setBusy] = useState(false)
 
   const load = async (query: string) => {
+    if (serverOk !== true) {
+      setHits([])
+      setError(serverOk === false
+        ? 'loom-server offline — start: cargo run -p loom-server'
+        : 'Waiting for loom-server…')
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -29,13 +38,14 @@ export function LibraryPanel({ onAdd }: Props) {
   }
 
   useEffect(() => {
-    void load('')
-  }, [])
+    void load(q)
+  }, [serverOk])
 
   useEffect(() => {
+    if (serverOk !== true) return
     const t = window.setTimeout(() => void load(q), 200)
     return () => window.clearTimeout(t)
-  }, [q])
+  }, [q, serverOk])
 
   const addHit = async (hit: CapabilityHit) => {
     try {

@@ -202,6 +202,29 @@ export default function App() {
         <span className="muted" style={{ fontSize: 12 }}>{status}</span>
       </header>
 
+      {serverOk === false && (
+        <div className="offline-banner" role="alert">
+          <strong>loom-server unreachable</strong>
+          <span>
+            Start API in another terminal:
+            {' '}
+            <code>cd weavatrix-loom ; cargo run -p loom-server</code>
+            {' '}
+            (default
+            {' '}
+            <code>http://127.0.0.1:43917</code>
+            ). Then refresh — Vite proxies
+            {' '}
+            <code>/api</code>
+            {' '}
+            and
+            {' '}
+            <code>/health</code>
+            .
+          </span>
+        </div>
+      )}
+
       <div className="toolbar">
         <button type="button" className="btn" disabled={busy} onClick={() => {
           setProject(ensurePositions(pilotFixture as Project))
@@ -247,7 +270,7 @@ export default function App() {
       </div>
 
       <div className="workspace">
-        <LibraryPanel onAdd={onAddCapability} />
+        <LibraryPanel onAdd={onAddCapability} serverOk={serverOk} />
         <GraphCanvas
           project={project}
           selection={selection}

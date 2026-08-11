@@ -37,8 +37,21 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .app {
   height: 100%;
   display: grid;
-  grid-template-rows: 52px 44px minmax(0, 1fr) minmax(150px, 26%);
+  grid-template-rows: 52px auto 44px minmax(0, 1fr) minmax(150px, 26%);
   background: var(--bg);
+}
+
+.offline-banner {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  color: var(--text); font-size: 12px;
+}
+.offline-banner strong { color: var(--danger); }
+.offline-banner code {
+  padding: 1px 6px; border-radius: 4px;
+  background: var(--surface-raised); border: 1px solid var(--border);
 }
 
 .header, .toolbar {

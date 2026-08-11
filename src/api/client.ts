@@ -36,8 +36,10 @@ async function parseJson<T>(response: Response): Promise<T> {
 
 export async function health(signal?: AbortSignal): Promise<boolean> {
   try {
-    const res = await fetch('/health', { signal })
-    return res.ok
+    const res = await fetch('/health', { signal, cache: 'no-store' })
+    if (!res.ok) return false
+    const body = await res.json().catch(() => null) as { ok?: boolean } | null
+    return body?.ok === true
   } catch {
     return false
   }
