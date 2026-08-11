@@ -45,6 +45,14 @@ are performed by `loom-server` / `wvx-command-bus`.
 - **Double-click** an edge (or Delete) to remove a binding
 - **Auto-layout** arranges the graph left-to-right from bindings
 
+### Save / restore
+
+- **Autosave** to `localStorage` after edits (positions, bindings, impls, config)
+- **Save** / **Ctrl+S** — force write
+- **Download .wvx.json** / **Open…** — file import/export
+- **Clear local** — drop browser save
+- Chip **saved** / **unsaved** in the header
+
 ## Project layout
 
 ```text

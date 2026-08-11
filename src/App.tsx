@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   applyPatch,
   exportRust,
@@ -25,6 +25,15 @@ import {
   setInstancePosition,
   updateInstanceConfig,
 } from './model/project'
+import {
+  clearSavedProject,
+  downloadProjectFile,
+  loadMeta,
+  loadProject,
+  readProjectFile,
+  saveProject,
+  type SaveMeta,
+} from './model/storage'
 import type {
   Capability,
   Diagnostic,
@@ -47,14 +56,21 @@ function downloadText(filename: string, text: string) {
   URL.revokeObjectURL(url)
 }
 
+function initialProject(): { project: Project; fromSave: boolean } {
+  const saved = loadProject()
+  if (saved) return { project: saved, fromSave: true }
+  return { project: ensurePositions(pilotFixture as Project), fromSave: false }
+}
+
 export default function App() {
-  const [project, setProject] = useState<Project>(() =>
-    ensurePositions(pilotFixture as Project),
-  )
+  const boot = useMemo(() => initialProject(), [])
+  const [project, setProject] = useState<Project>(() => boot.project)
   const [selection, setSelection] = useState<Selection>(null)
   const [connectFrom, setConnectFrom] = useState<PortPath | null>(null)
   const [serverOk, setServerOk] = useState<boolean | null>(null)
-  const [status, setStatus] = useState('Ready')
+  const [status, setStatus] = useState(() =>
+    boot.fromSave ? `Restored local save (${loadMeta()?.savedAt ?? '…'})` : 'Ready',
+  )
   const [validation, setValidation] = useState<ValidationReport | null>(null)
   const [runResult, setRunResult] = useState<RunResult | null>(null)
   const [inputJson, setInputJson] = useState('{"hello":"world"}')
@@ -62,6 +78,32 @@ export default function App() {
   const [mode, setMode] = useState<StudioMode>('design')
   const [codeText, setCodeText] = useState('')
   const [pendingPatch, setPendingPatch] = useState<GraphPatch | null>(null)
+  const [saveMeta, setSaveMeta] = useState<SaveMeta | null>(() => loadMeta())
+  const [dirty, setDirty] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Track edits for dirty flag
+  const setProjectTracked = useCallback((update: Project | ((p: Project) => Project)) => {
+    setProject(prev => {
+      const next = typeof update === 'function' ? update(prev) : update
+      setDirty(true)
+      return next
+    })
+  }, [])
+
+  // Autosave (debounced) — positions, bindings, impls, config
+  useEffect(() => {
+    if (!dirty) return
+    const t = window.setTimeout(() => {
+      const meta = saveProject(project)
+      setSaveMeta(meta)
+      setDirty(false)
+      setStatus(s => (s.startsWith('Saved') || s === 'Ready' || s.includes('Restored') || s.includes('local')
+        ? `Autosaved ${new Date(meta.savedAt).toLocaleTimeString()}`
+        : s))
+    }, 600)
+    return () => window.clearTimeout(t)
+  }, [project, dirty])
 
   useEffect(() => {
     let alive = true
@@ -88,7 +130,7 @@ export default function App() {
         const [fi, fp] = selection.from.split('.')
         const [ti, tp] = selection.to.split('.')
         if (fi && fp && ti && tp) {
-          setProject(p => disconnect(p, { instance: fi, port: fp }, { instance: ti, port: tp }))
+          setProjectTracked(p => disconnect(p, { instance: fi, port: fp }, { instance: ti, port: tp }))
           setSelection(null)
           setStatus('Binding removed')
         }
@@ -96,14 +138,21 @@ export default function App() {
       if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'instance') {
         const tag = (e.target as HTMLElement)?.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-        setProject(p => removeInstance(p, selection.id))
+        setProjectTracked(p => removeInstance(p, selection.id))
         setSelection(null)
         setStatus('Instance removed')
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault()
+        const meta = saveProject(project)
+        setSaveMeta(meta)
+        setDirty(false)
+        setStatus(`Saved ${new Date(meta.savedAt).toLocaleTimeString()}`)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selection])
+  }, [selection, project, setProjectTracked])
 
   const localDiags = useMemo(() => localBindingDiagnostics(project), [project])
   const edgeErrors = useMemo(() => {
@@ -136,19 +185,56 @@ export default function App() {
       setStatus('Select an output port first (green), then an input port')
       return
     }
-    setProject(p => connect(p, connectFrom, path))
+    setProjectTracked(p => connect(p, connectFrom, path))
     setConnectFrom(null)
     setStatus(`Bound ${connectFrom.instance}.${connectFrom.port} → ${path.instance}.${path.port}`)
-  }, [connectFrom])
+  }, [connectFrom, setProjectTracked])
 
   const onAddCapability = (cap: Capability) => {
-    setProject(p => {
+    setProjectTracked(p => {
       const n = p.instances.length
       const { project: next, instance } = addInstanceFromCapability(p, cap, layoutFallback(n))
       setSelection({ type: 'instance', id: instance.id })
       setStatus(`Added ${instance.id}`)
       return next
     })
+  }
+
+  const doSave = () => {
+    const meta = saveProject(project)
+    setSaveMeta(meta)
+    setDirty(false)
+    setStatus(`Saved ${new Date(meta.savedAt).toLocaleTimeString()}`)
+  }
+
+  const doLoadPilot = () => {
+    if (dirty && !window.confirm('Discard unsaved changes and load pilot fixture?')) return
+    setProject(ensurePositions(pilotFixture as Project))
+    setDirty(true)
+    setRunResult(null)
+    setValidation(null)
+    setCodeText('')
+    setPendingPatch(null)
+    setStatus('Loaded pilot fixture')
+  }
+
+  const doClearSave = () => {
+    clearSavedProject()
+    setSaveMeta(null)
+    setStatus('Local save cleared')
+  }
+
+  const onImportFile = async (file: File) => {
+    try {
+      const p = await readProjectFile(file)
+      setProject(p)
+      setDirty(true)
+      setRunResult(null)
+      setValidation(null)
+      setStatus(`Imported ${file.name}`)
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'Import failed')
+    }
   }
 
   const doValidate = async () => {
@@ -221,7 +307,7 @@ export default function App() {
         : project
       const res = await applyPatch(base, pendingPatch)
       if (!res.data) throw new Error(res.diagnostics?.join('; ') || 'apply failed')
-      setProject(ensurePositions(res.data.project))
+      setProjectTracked(ensurePositions(res.data.project))
       setValidation(res.data.validation)
       setPendingPatch(null)
       setStatus(res.ok ? `Applied ${res.data.applied_ops} patch ops` : 'Patch applied with validation errors')
@@ -261,11 +347,15 @@ export default function App() {
           {serverOk === null ? 'server…' : serverOk ? 'loom-server' : 'offline'}
         </span>
         <span className="chip">{project.instances.length} nodes</span>
+        <span className={`chip${dirty ? ' warn' : ' ok'}`}>{dirty ? 'unsaved' : 'saved'}</span>
         {allDiagnostics.some(d => d.severity === 'error') && (
           <span className="chip bad">{allDiagnostics.filter(d => d.severity === 'error').length} errors</span>
         )}
         <div className="spacer" />
-        <span className="muted" style={{ fontSize: 12 }}>{status}</span>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {status}
+          {saveMeta && !dirty ? ` · ${new Date(saveMeta.savedAt).toLocaleTimeString()}` : ''}
+        </span>
       </header>
 
       {serverOk === false && (
@@ -301,15 +391,31 @@ export default function App() {
           <button type="button" className={`tool${mode === 'run' ? ' active' : ''}`} onClick={() => setMode('run')}>Run</button>
           <button type="button" className={`tool${mode === 'code' ? ' active' : ''}`} onClick={() => setMode('code')}>Code</button>
         </div>
-        <button type="button" className="btn" disabled={busy} onClick={() => {
-          setProject(ensurePositions(pilotFixture as Project))
-          setRunResult(null)
-          setValidation(null)
-          setCodeText('')
-          setPendingPatch(null)
-          setStatus('Loaded pilot fixture')
-        }}>
+        <button type="button" className="btn" disabled={busy} onClick={doLoadPilot}>
           Load pilot
+        </button>
+        <button type="button" className="btn primary" disabled={busy} onClick={doSave} title="Ctrl+S">
+          Save
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={() => downloadProjectFile(project)}>
+          Download .wvx.json
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={() => fileInputRef.current?.click()}>
+          Open…
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,.wvx.json,application/json"
+          style={{ display: 'none' }}
+          onChange={e => {
+            const f = e.target.files?.[0]
+            if (f) void onImportFile(f)
+            e.target.value = ''
+          }}
+        />
+        <button type="button" className="btn" disabled={busy} onClick={doClearSave}>
+          Clear local
         </button>
         <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doValidate()}>
           Validate
@@ -327,7 +433,7 @@ export default function App() {
           type="button"
           className="btn"
           onClick={() => {
-            setProject(p => autoLayout(p))
+            setProjectTracked(p => autoLayout(p))
             setStatus('Auto-layout applied')
           }}
         >
@@ -371,10 +477,10 @@ export default function App() {
             runHighlight={runHighlight}
             edgeErrors={edgeErrors}
             onSelect={setSelection}
-            onMove={(id, pos) => setProject(p => setInstancePosition(p, id, pos))}
+            onMove={(id, pos) => setProjectTracked(p => setInstancePosition(p, id, pos))}
             onPortClick={onPortClick}
             onDisconnect={(from, to) => {
-              setProject(p => disconnect(p, from, to))
+              setProjectTracked(p => disconnect(p, from, to))
               setSelection(null)
               setStatus('Binding removed')
             }}
@@ -382,10 +488,10 @@ export default function App() {
           <Inspector
             project={project}
             selection={selection}
-            onSelectImplementation={(id, impl) => setProject(p => selectImplementation(p, id, impl))}
-            onUpdateConfig={(id, config) => setProject(p => updateInstanceConfig(p, id, config))}
+            onSelectImplementation={(id, impl) => setProjectTracked(p => selectImplementation(p, id, impl))}
+            onUpdateConfig={(id, config) => setProjectTracked(p => updateInstanceConfig(p, id, config))}
             onDeleteInstance={id => {
-              setProject(p => removeInstance(p, id))
+              setProjectTracked(p => removeInstance(p, id))
               setSelection(null)
             }}
           />
