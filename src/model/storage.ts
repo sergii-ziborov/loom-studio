@@ -16,6 +16,7 @@ export function loadProject(): Project | null {
     if (!raw) return null
     const project = JSON.parse(raw) as Project
     if (!project?.schema_version || !Array.isArray(project.instances)) return null
+    if (project.instances.length === 0) return null
     return ensurePositions(project)
   } catch {
     return null

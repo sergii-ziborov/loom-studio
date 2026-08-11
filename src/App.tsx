@@ -57,8 +57,15 @@ function downloadText(filename: string, text: string) {
 }
 
 function initialProject(): { project: Project; fromSave: boolean } {
-  const saved = loadProject()
-  if (saved) return { project: saved, fromSave: true }
+  try {
+    const saved = loadProject()
+    // Ignore empty/corrupt saves so the canvas is never blank on first paint.
+    if (saved && Array.isArray(saved.instances) && saved.instances.length > 0) {
+      return { project: ensurePositions(saved), fromSave: true }
+    }
+  } catch {
+    // fall through to pilot
+  }
   return { project: ensurePositions(pilotFixture as Project), fromSave: false }
 }
 
@@ -458,7 +465,7 @@ export default function App() {
       </div>
 
       {mode === 'code' ? (
-        <div className="code-panel" style={{ gridColumn: '1 / -1' }}>
+        <div className="code-panel">
           <div className="code-toolbar">
             <span className="muted">Generated Rust (from export). Mapping: WVX node → adapter → call.</span>
             <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
