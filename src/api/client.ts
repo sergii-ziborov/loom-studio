@@ -165,3 +165,76 @@ export async function applyPatch(
   })
   return parseJson(res)
 }
+
+// --- Forge (static only; path is resolved on the loom-server host) ---
+
+export interface DepEntry {
+  name: string
+  source: string
+}
+
+export interface PackageInventory {
+  path: string
+  name: string
+  version: string
+  edition?: string | null
+  description?: string | null
+  license?: string | null
+  publish?: boolean | null
+  is_workspace_root: boolean
+  members: string[]
+  dependencies: DepEntry[]
+  dev_dependencies: DepEntry[]
+  features: string[]
+  lib_present: boolean
+  bins: string[]
+  risk_indicators: string[]
+  status: string
+  notes: string[]
+}
+
+export interface InventoryReport {
+  root: string
+  packages: PackageInventory[]
+  scanned_at_unix: number
+}
+
+export interface CandidateShape {
+  inputs: string[]
+  outputs: string[]
+  notes: string[]
+}
+
+export interface ApiCandidate {
+  kind: string
+  name: string
+  path: string
+  line: number
+  signature: string
+  shape: CandidateShape
+}
+
+export interface ExtractReport {
+  root: string
+  package_name: string
+  candidates: ApiCandidate[]
+  status: string
+}
+
+export async function forgeInventory(path: string): Promise<BusResponse<InventoryReport>> {
+  const res = await fetch('/api/v1/forge/inventory', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  return parseJson(res)
+}
+
+export async function forgeExtract(path: string): Promise<BusResponse<ExtractReport>> {
+  const res = await fetch('/api/v1/forge/extract', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  return parseJson(res)
+}

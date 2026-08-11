@@ -9,6 +9,7 @@ import {
   validateProject,
   type GraphPatch,
 } from './api/client'
+import { ForgePanel } from './components/ForgePanel'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { LibraryPanel } from './components/LibraryPanel'
@@ -47,7 +48,7 @@ import type {
   ValidationReport,
 } from './types'
 
-type StudioMode = 'design' | 'run' | 'code'
+type StudioMode = 'design' | 'run' | 'code' | 'forge'
 
 function downloadText(filename: string, text: string) {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
@@ -536,6 +537,7 @@ export default function App() {
           <button type="button" className={`tool${mode === 'design' ? ' active' : ''}`} onClick={() => setMode('design')}>Design</button>
           <button type="button" className={`tool${mode === 'run' ? ' active' : ''}`} onClick={() => setMode('run')}>Run</button>
           <button type="button" className={`tool${mode === 'code' ? ' active' : ''}`} onClick={() => setMode('code')}>Code</button>
+          <button type="button" className={`tool${mode === 'forge' ? ' active' : ''}`} onClick={() => setMode('forge')} title="Static crate inventory / extract">Forge</button>
         </div>
         <button type="button" className="btn" disabled={busy} onClick={doLoadPilot}>
           Load pilot
@@ -591,7 +593,7 @@ export default function App() {
           </button>
         )}
         <div className="spacer" />
-        {mode !== 'code' && (
+        {mode !== 'code' && mode !== 'forge' && (
           <label className="muted" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
             input
             <input
@@ -614,6 +616,8 @@ export default function App() {
             </div>
             <pre>{codeText || '// Click “Export Rust” or “Refresh export” to load generated_pipeline.rs'}</pre>
           </div>
+        ) : mode === 'forge' ? (
+          <ForgePanel serverOk={serverOk} onStatus={setStatus} />
         ) : (
           <div className="workspace">
             <LibraryPanel
