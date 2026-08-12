@@ -364,6 +364,10 @@ export interface AdapterDraft {
   implementation_json: string
   adapter_stub_rs: string
   notes: string[]
+  /** FORGE-007: exact_shape | compatible_shape | family_hint | new_proposal */
+  mapping_kind?: string
+  mapping_score?: number
+  mapping_rationale?: string[]
 }
 
 export interface DraftReport {
@@ -375,7 +379,42 @@ export interface DraftReport {
   notes: string[]
 }
 
-/** Static adapter drafts (inventory_only). Optional name filter / server-side out_dir. */
+export interface CapabilityMatchInfo {
+  kind: string
+  capability_key: string
+  capability_id: string
+  capability_version: string
+  score: number
+  rationale: string[]
+}
+
+export interface CandidateMatchRow {
+  candidate_name: string
+  source_path: string
+  source_line: number
+  signature: string
+  mapping: CapabilityMatchInfo
+}
+
+export interface MatchReport {
+  package_name: string
+  ontology_size: number
+  matches: CandidateMatchRow[]
+  notes: string[]
+}
+
+/** FORGE-007: match public fn candidates to registry capability ontology. */
+export async function forgeMatch(path: string): Promise<BusResponse<MatchReport>> {
+  const res = await fetch('/api/v1/forge/match', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ path }),
+  })
+  return parseJson(res)
+}
+
+/** Static adapter drafts (inventory_only). Optional name filter / server-side out_dir.
+ * Server uses registry ontology for FORGE-007 capability matching. */
 export async function forgeDraft(
   path: string,
   opts?: { name?: string; out_dir?: string },

@@ -3,11 +3,13 @@ import {
   forgeDraft,
   forgeExtract,
   forgeInventory,
+  forgeMatch,
   type AdapterDraft,
   type ApiCandidate,
   type DraftReport,
   type ExtractReport,
   type InventoryReport,
+  type MatchReport,
   type PackageInventory,
 } from '../api/client'
 
@@ -31,6 +33,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
   const [inventory, setInventory] = useState<InventoryReport | null>(null)
   const [extract, setExtract] = useState<ExtractReport | null>(null)
   const [drafts, setDrafts] = useState<DraftReport | null>(null)
+  const [matches, setMatches] = useState<MatchReport | null>(null)
   const [selectedDraft, setSelectedDraft] = useState<AdapterDraft | null>(null)
   const [nameFilter, setNameFilter] = useState('')
   const [selectedPkg, setSelectedPkg] = useState<string | null>(null)
@@ -57,6 +60,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     setError('')
     setExtract(null)
     setDrafts(null)
+    setMatches(null)
     setSelectedDraft(null)
     try {
       const res = await forgeInventory(p)
@@ -90,12 +94,44 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'extract failed')
       setExtract(res.data)
       setDrafts(null)
+      setMatches(null)
       setSelectedDraft(null)
       onStatus(`Forge extract: ${res.data.candidates.length} candidate(s) in ${res.data.package_name}`)
     } catch (e) {
       setExtract(null)
       setError(e instanceof Error ? e.message : 'Extract failed')
       onStatus(e instanceof Error ? e.message : 'Extract failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runMatch = async () => {
+    if (serverOk !== true) {
+      setError('loom-server offline')
+      return
+    }
+    const p = (selectedPkg ?? path).trim()
+    if (!p) {
+      setError('Select a package or enter a path')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const res = await forgeMatch(p)
+      if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'match failed')
+      setMatches(res.data)
+      const reused = res.data.matches.filter(m =>
+        m.mapping.kind === 'exact_shape' || m.mapping.kind === 'compatible_shape',
+      ).length
+      onStatus(
+        `Forge match: ${res.data.matches.length} fn(s) · ontology=${res.data.ontology_size} · reuses=${reused}`,
+      )
+    } catch (e) {
+      setMatches(null)
+      setError(e instanceof Error ? e.message : 'Match failed')
+      onStatus(e instanceof Error ? e.message : 'Match failed')
     } finally {
       setBusy(false)
     }
@@ -120,8 +156,11 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'draft failed')
       setDrafts(res.data)
       setSelectedDraft(res.data.drafts[0] ?? null)
+      const reused = res.data.drafts.filter(d =>
+        d.mapping_kind === 'exact_shape' || d.mapping_kind === 'compatible_shape',
+      ).length
       onStatus(
-        `Forge draft: ${res.data.drafts.length} adapter draft(s) · ${res.data.status} (inventory_only)`,
+        `Forge draft: ${res.data.drafts.length} adapter draft(s) · ${res.data.status} · ontology_reuse=${reused}`,
       )
     } catch (e) {
       setDrafts(null)
@@ -177,8 +216,9 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
         <div className="forge-intro">
           <strong>Forge</strong>
           <span className="muted">
-            Static inventory → extract → <strong>adapter draft</strong> (no build.rs, no network).
-            Path is on the <em>loom-server host</em>. Drafts are <code>inventory_only</code>, not admitted.
+            Static inventory → extract → <strong>capability match</strong> → adapter draft
+            (no build.rs, no network). Path is on the <em>loom-server host</em>.
+            Drafts are <code>inventory_only</code>; mapping never admits.
           </span>
         </div>
         <label className="forge-path">
@@ -225,7 +265,16 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             type="button"
             className="btn"
             disabled={busy || serverOk !== true || !(selectedPkg || path.trim())}
-            title="Generate capability + implementation + Rust stub drafts (inventory_only)"
+            title="FORGE-007: map fn shapes onto registry capability ontology"
+            onClick={() => void runMatch()}
+          >
+            Match capabilities
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || serverOk !== true || !(selectedPkg || path.trim())}
+            title="Generate capability + implementation + Rust stub drafts (inventory_only; uses ontology match)"
             onClick={() => void runDraft()}
           >
             Draft adapters
@@ -338,18 +387,41 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             Adapter drafts
             {drafts ? ` · ${drafts.package_name} (${drafts.drafts.length})` : ''}
           </h3>
-          {!drafts && (
+          {!drafts && !matches && (
             <p className="muted">
-              After inventory, click <strong>Draft adapters</strong> to sketch capability +
-              implementation manifests and a Rust stub. Status is always{' '}
-              <code>inventory_only</code>.
+              <strong>Match capabilities</strong> maps fn shapes to the registry ontology
+              (FORGE-007). <strong>Draft adapters</strong> reuses existing contracts when shape matches;
+              otherwise proposes a new capability. Status is always <code>inventory_only</code>.
             </p>
+          )}
+          {matches && (
+            <div className="forge-match-summary">
+              <p className="ok">
+                Match · ontology=<code>{matches.ontology_size}</code> · {matches.matches.length} fn(s)
+              </p>
+              <ul className="forge-draft-list">
+                {matches.matches.map((m, i) => (
+                  <li key={`${m.candidate_name}:${m.source_line}:${i}`}>
+                    <div className="forge-pkg">
+                      <strong>{m.candidate_name}</strong>
+                      <span className="chip">{m.mapping.kind}</span>
+                      <em>{m.mapping.capability_key}</em>
+                      <span className="muted"> score={m.mapping.score}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {drafts && (
             <>
               <p className={drafts.drafts.length ? 'ok' : 'muted'}>
                 Status: <code>{drafts.status}</code>
-                {drafts.notes[0] ? ` · ${drafts.notes[0]}` : ''}
+                {drafts.notes.find(n => n.startsWith('FORGE-007'))
+                  ? ` · ${drafts.notes.find(n => n.startsWith('FORGE-007'))}`
+                  : drafts.notes[0]
+                    ? ` · ${drafts.notes[0]}`
+                    : ''}
               </p>
               <ul className="forge-draft-list">
                 {drafts.drafts.map(d => (
@@ -360,8 +432,9 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
                       onClick={() => setSelectedDraft(d)}
                     >
                       <strong>{d.candidate_name}</strong>
+                      {d.mapping_kind && <span className="chip">{d.mapping_kind}</span>}
                       <span className="chip">{d.status}</span>
-                      <em>{d.implementation_id}</em>
+                      <em>{d.capability_id}</em>
                     </button>
                   </li>
                 ))}
@@ -370,6 +443,9 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
                 <div className="forge-draft-detail">
                   <header>
                     <code>{selectedDraft.capability_id}</code>
+                    {selectedDraft.mapping_kind && (
+                      <span className="chip">{selectedDraft.mapping_kind}</span>
+                    )}
                     <button
                       type="button"
                       className="btn"
@@ -380,6 +456,9 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
                   </header>
                   <p className="muted">
                     {selectedDraft.source_path}:{selectedDraft.source_line}
+                    {selectedDraft.mapping_score != null
+                      ? ` · score=${selectedDraft.mapping_score}`
+                      : ''}
                   </p>
                   <code className="forge-sig">{selectedDraft.signature}</code>
                   <details open>
