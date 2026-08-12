@@ -61,7 +61,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 | **Export (Code)** | Generated Rust sources |
 | **Propose patch** | Relative pilot GraphPatch (safe re-apply) |
 | **Propose intent** | Heuristic / optional LLM → GraphPatch ops only (Accept / Reject) |
-| **Forge** | Static crate inventory + public API extract (path on **server** host) |
+| **Forge** | Inventory → extract → **adapter draft** (`inventory_only`; path on **server** host) |
 
 The Studio does **not** own semantic truth. Validation, run, registry, export, and
 patches are performed by `loom-server` / `wvx-command-bus`.

@@ -293,3 +293,44 @@ export async function forgeExtract(path: string): Promise<BusResponse<ExtractRep
   })
   return parseJson(res)
 }
+
+export interface AdapterDraft {
+  candidate_name: string
+  candidate_kind: string
+  source_path: string
+  source_line: number
+  signature: string
+  status: string
+  capability_id: string
+  implementation_id: string
+  capability_json: string
+  implementation_json: string
+  adapter_stub_rs: string
+  notes: string[]
+}
+
+export interface DraftReport {
+  root: string
+  package_name: string
+  package_version: string
+  drafts: AdapterDraft[]
+  status: string
+  notes: string[]
+}
+
+/** Static adapter drafts (inventory_only). Optional name filter / server-side out_dir. */
+export async function forgeDraft(
+  path: string,
+  opts?: { name?: string; out_dir?: string },
+): Promise<BusResponse<DraftReport>> {
+  const res = await fetch('/api/v1/forge/draft', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      path,
+      name: opts?.name,
+      out_dir: opts?.out_dir,
+    }),
+  })
+  return parseJson(res)
+}

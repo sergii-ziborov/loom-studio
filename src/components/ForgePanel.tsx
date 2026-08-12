@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  forgeDraft,
   forgeExtract,
   forgeInventory,
+  type AdapterDraft,
   type ApiCandidate,
+  type DraftReport,
   type ExtractReport,
   type InventoryReport,
   type PackageInventory,
@@ -27,6 +30,9 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
   const [error, setError] = useState('')
   const [inventory, setInventory] = useState<InventoryReport | null>(null)
   const [extract, setExtract] = useState<ExtractReport | null>(null)
+  const [drafts, setDrafts] = useState<DraftReport | null>(null)
+  const [selectedDraft, setSelectedDraft] = useState<AdapterDraft | null>(null)
+  const [nameFilter, setNameFilter] = useState('')
   const [selectedPkg, setSelectedPkg] = useState<string | null>(null)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [q, setQ] = useState('')
@@ -50,6 +56,8 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     setBusy(true)
     setError('')
     setExtract(null)
+    setDrafts(null)
+    setSelectedDraft(null)
     try {
       const res = await forgeInventory(p)
       if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'inventory failed')
@@ -81,6 +89,8 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       const res = await forgeExtract(p)
       if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'extract failed')
       setExtract(res.data)
+      setDrafts(null)
+      setSelectedDraft(null)
       onStatus(`Forge extract: ${res.data.candidates.length} candidate(s) in ${res.data.package_name}`)
     } catch (e) {
       setExtract(null)
@@ -89,6 +99,56 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     } finally {
       setBusy(false)
     }
+  }
+
+  const runDraft = async () => {
+    if (serverOk !== true) {
+      setError('loom-server offline')
+      return
+    }
+    const p = (selectedPkg ?? path).trim()
+    if (!p) {
+      setError('Select a package or enter a path')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const res = await forgeDraft(p, {
+        name: nameFilter.trim() || undefined,
+      })
+      if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'draft failed')
+      setDrafts(res.data)
+      setSelectedDraft(res.data.drafts[0] ?? null)
+      onStatus(
+        `Forge draft: ${res.data.drafts.length} adapter draft(s) · ${res.data.status} (inventory_only)`,
+      )
+    } catch (e) {
+      setDrafts(null)
+      setSelectedDraft(null)
+      setError(e instanceof Error ? e.message : 'Draft failed')
+      onStatus(e instanceof Error ? e.message : 'Draft failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const downloadDraft = (d: AdapterDraft) => {
+    const blob = new Blob(
+      [
+        `// ${d.implementation_id}\n`,
+        `// status: ${d.status}\n\n`,
+        `// --- capability.json ---\n${d.capability_json}\n\n`,
+        `// --- implementation.json ---\n${d.implementation_json}\n\n`,
+        `// --- adapter_stub.rs ---\n${d.adapter_stub_rs}\n`,
+      ],
+      { type: 'text/plain;charset=utf-8' },
+    )
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${d.implementation_id.replace(/[@/\\:]/g, '_')}.draft.txt`
+    a.click()
+    URL.revokeObjectURL(a.href)
   }
 
   const filteredCandidates = useMemo(() => {
@@ -117,8 +177,8 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
         <div className="forge-intro">
           <strong>Forge</strong>
           <span className="muted">
-            Static inventory + public API extract (no build.rs, no network). Path is resolved on the{' '}
-            <em>loom-server host</em>.
+            Static inventory → extract → <strong>adapter draft</strong> (no build.rs, no network).
+            Path is on the <em>loom-server host</em>. Drafts are <code>inventory_only</code>, not admitted.
           </span>
         </div>
         <label className="forge-path">
@@ -131,6 +191,16 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             onKeyDown={e => {
               if (e.key === 'Enter') void runInventory()
             }}
+            disabled={busy || serverOk !== true}
+          />
+        </label>
+        <label className="forge-path">
+          <span className="muted">Draft name filter</span>
+          <input
+            type="text"
+            value={nameFilter}
+            placeholder="optional fn name substring"
+            onChange={e => setNameFilter(e.target.value)}
             disabled={busy || serverOk !== true}
           />
         </label>
@@ -150,6 +220,15 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             onClick={() => void runExtract()}
           >
             Extract public API
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || serverOk !== true || !(selectedPkg || path.trim())}
+            title="Generate capability + implementation + Rust stub drafts (inventory_only)"
+            onClick={() => void runDraft()}
+          >
+            Draft adapters
           </button>
         </div>
         {error && <p className="danger forge-error">{error}</p>}
@@ -250,6 +329,73 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
                   <p className="muted">No candidates match the filter.</p>
                 )}
               </div>
+            </>
+          )}
+        </section>
+
+        <section className="forge-col forge-drafts" aria-label="Adapter drafts">
+          <h3>
+            Adapter drafts
+            {drafts ? ` · ${drafts.package_name} (${drafts.drafts.length})` : ''}
+          </h3>
+          {!drafts && (
+            <p className="muted">
+              After inventory, click <strong>Draft adapters</strong> to sketch capability +
+              implementation manifests and a Rust stub. Status is always{' '}
+              <code>inventory_only</code>.
+            </p>
+          )}
+          {drafts && (
+            <>
+              <p className={drafts.drafts.length ? 'ok' : 'muted'}>
+                Status: <code>{drafts.status}</code>
+                {drafts.notes[0] ? ` · ${drafts.notes[0]}` : ''}
+              </p>
+              <ul className="forge-draft-list">
+                {drafts.drafts.map(d => (
+                  <li key={d.implementation_id}>
+                    <button
+                      type="button"
+                      className={`forge-pkg${selectedDraft?.implementation_id === d.implementation_id ? ' selected' : ''}`}
+                      onClick={() => setSelectedDraft(d)}
+                    >
+                      <strong>{d.candidate_name}</strong>
+                      <span className="chip">{d.status}</span>
+                      <em>{d.implementation_id}</em>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {selectedDraft && (
+                <div className="forge-draft-detail">
+                  <header>
+                    <code>{selectedDraft.capability_id}</code>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => downloadDraft(selectedDraft)}
+                    >
+                      Download
+                    </button>
+                  </header>
+                  <p className="muted">
+                    {selectedDraft.source_path}:{selectedDraft.source_line}
+                  </p>
+                  <code className="forge-sig">{selectedDraft.signature}</code>
+                  <details open>
+                    <summary>capability.json</summary>
+                    <pre className="forge-code">{selectedDraft.capability_json}</pre>
+                  </details>
+                  <details>
+                    <summary>implementation.json</summary>
+                    <pre className="forge-code">{selectedDraft.implementation_json}</pre>
+                  </details>
+                  <details>
+                    <summary>adapter_stub.rs</summary>
+                    <pre className="forge-code">{selectedDraft.adapter_stub_rs}</pre>
+                  </details>
+                </div>
+              )}
             </>
           )}
         </section>
