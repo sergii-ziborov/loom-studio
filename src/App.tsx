@@ -15,6 +15,16 @@ import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { LibraryPanel } from './components/LibraryPanel'
 import pilotFixture from './fixtures/pilot-json-pipeline.wvx.json'
+import {
+  buildCompareReport,
+  extractNodeError,
+  extractNodeMs,
+  extractRanAs,
+  fingerprintOutputs,
+  shortImplLabel,
+  type ImplCompareReport,
+  type ImplCompareRow,
+} from './model/compareImpls'
 import { edgeErrorPaths, localBindingDiagnostics } from './model/diagnostics'
 import {
   addInstanceFromCapability,
@@ -85,6 +95,7 @@ export default function App() {
   )
   const [validation, setValidation] = useState<ValidationReport | null>(null)
   const [runResult, setRunResult] = useState<RunResult | null>(null)
+  const [compareReport, setCompareReport] = useState<ImplCompareReport | null>(null)
   const [inputJson, setInputJson] = useState('{"hello":"world"}')
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<StudioMode>('design')
@@ -195,6 +206,76 @@ export default function App() {
     setProjectTracked(() => next)
     void doRun(next)
   }, [project, setProjectTracked, doRun])
+
+  /**
+   * Side-by-side re-run: each registered impl once via `impls` overrides.
+   * Does not mutate the project graph. Timings are pilot UX, not Gate E.
+   */
+  const onCompareImplementations = useCallback(
+    async (instanceId: string, implIds: string[]) => {
+      if (implIds.length < 2) {
+        setStatus('Need at least two implementations to compare')
+        return
+      }
+      const inst = project.instances.find(i => i.id === instanceId)
+      const capKey = inst
+        ? `${inst.capability.id}@${inst.capability.version}`
+        : instanceId
+      setBusy(true)
+      setMode('run')
+      setStatus(`Comparing ${implIds.length} impls on ${instanceId}…`)
+      const rows: ImplCompareRow[] = []
+      let lastOk: RunResult | null = null
+      try {
+        for (const impl of implIds) {
+          const t0 = performance.now()
+          try {
+            const res = await runProject(project, inputJson, { [instanceId]: impl })
+            const wall_ms = performance.now() - t0
+            const data = res.data ?? null
+            const nodeErr = extractNodeError(data, instanceId)
+            const ok = !!res.ok && !nodeErr
+            if (ok && data) lastOk = data
+            rows.push({
+              implementation: impl,
+              label: shortImplLabel(impl),
+              ok,
+              wall_ms,
+              node_ms: extractNodeMs(data, instanceId),
+              ran_as: extractRanAs(data, instanceId),
+              error: nodeErr || (!res.ok ? res.diagnostics?.join('; ') : undefined),
+              fingerprint: ok ? fingerprintOutputs(data?.outputs) : null,
+              match_ref: null,
+            })
+          } catch (e) {
+            const wall_ms = performance.now() - t0
+            rows.push({
+              implementation: impl,
+              label: shortImplLabel(impl),
+              ok: false,
+              wall_ms,
+              node_ms: null,
+              error: e instanceof Error ? e.message : String(e),
+              fingerprint: null,
+              match_ref: null,
+            })
+          }
+        }
+        const report = buildCompareReport(instanceId, capKey, rows)
+        setCompareReport(report)
+        if (lastOk) setRunResult(lastOk)
+        const okN = report.rows.filter(r => r.ok).length
+        const fast = report.fastest ? shortImplLabel(report.fastest) : '—'
+        setStatus(
+          `Compare ${instanceId}: ${okN}/${report.rows.length} ok · ` +
+            `${report.all_match ? 'outputs match' : 'outputs DIFFER'} · fastest ${fast}`,
+        )
+      } finally {
+        setBusy(false)
+      }
+    },
+    [project, inputJson],
+  )
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -701,6 +782,7 @@ export default function App() {
               selection={selection}
               serverOk={serverOk}
               busy={busy}
+              compareReport={compareReport}
               onSelectImplementation={(id, impl) => setProjectTracked(p => selectImplementation(p, id, impl))}
               onUpdateConfig={(id, config) => setProjectTracked(p => updateInstanceConfig(p, id, config))}
               onDeleteInstance={id => {
@@ -708,6 +790,7 @@ export default function App() {
                 setSelection(null)
               }}
               onRunWithImplementation={onRunWithImplementation}
+              onCompareImplementations={onCompareImplementations}
             />
           </div>
         )}
@@ -760,6 +843,34 @@ export default function App() {
                 <span className="muted">{t.implementation || t.capability}</span>
               </div>
             ))}
+            {mode === 'run' && compareReport && (
+              <div className="compare-bottom">
+                <p className="muted" style={{ marginTop: 10 }}>
+                  Last compare · <code>{compareReport.instance_id}</code>
+                  {compareReport.all_match ? (
+                    <span className="ok"> · outputs match</span>
+                  ) : (
+                    <span className="danger"> · outputs differ</span>
+                  )}
+                </p>
+                {compareReport.rows.map(r => (
+                  <div key={r.implementation} className="trace-row">
+                    <span className="ms">
+                      {r.node_ms != null ? `${r.node_ms.toFixed(2)} ms` : '—'}
+                    </span>
+                    <span className={r.ok ? 'ok' : 'danger'}>{r.ok ? 'ok' : 'ERR'}</span>
+                    <span title={r.implementation}>
+                      {r.label}
+                      {compareReport.fastest === r.implementation && r.ok ? ' ★' : ''}
+                    </span>
+                    <span className="muted">
+                      wall {r.wall_ms.toFixed(0)} ms
+                      {r.match_ref === false ? ' · ≠ ref' : r.match_ref ? ' · ≡' : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {allDiagnostics.length === 0 && mode !== 'run' && (
               <p className="ok">No local type errors on bindings.</p>
             )}

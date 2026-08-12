@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { registryImplementations } from '../api/client'
+import type { ImplCompareReport } from '../model/compareImpls'
+import { shortImplLabel } from '../model/compareImpls'
 import { findCapability, describeInstance } from '../model/project'
 import type { ImplementationHit, Instance, Project, Selection } from '../types'
 import { capabilityKey } from '../types'
@@ -9,11 +11,17 @@ interface Props {
   selection: Selection
   serverOk: boolean | null
   busy?: boolean
+  compareReport?: ImplCompareReport | null
   onSelectImplementation: (instanceId: string, impl: string | null) => void
   onUpdateConfig: (instanceId: string, config: Instance['config']) => void
   onDeleteInstance: (instanceId: string) => void
   /** Swap impl (persist on graph) then run playground. */
   onRunWithImplementation?: (instanceId: string, impl: string | null) => void
+  /**
+   * Side-by-side re-run of every registered impl for this instance (does not
+   * change the graph). Lightweight timings — not a formal Gate E benchmark.
+   */
+  onCompareImplementations?: (instanceId: string, implIds: string[]) => void
 }
 
 export function Inspector({
@@ -21,10 +29,12 @@ export function Inspector({
   selection,
   serverOk,
   busy = false,
+  compareReport = null,
   onSelectImplementation,
   onUpdateConfig,
   onDeleteInstance,
   onRunWithImplementation,
+  onCompareImplementations,
 }: Props) {
   if (!selection) {
     return (
@@ -68,10 +78,12 @@ export function Inspector({
       instance={instance}
       serverOk={serverOk}
       busy={busy}
+      compareReport={compareReport?.instance_id === instance.id ? compareReport : null}
       onSelectImplementation={onSelectImplementation}
       onUpdateConfig={onUpdateConfig}
       onDeleteInstance={onDeleteInstance}
       onRunWithImplementation={onRunWithImplementation}
+      onCompareImplementations={onCompareImplementations}
     />
   )
 }
@@ -81,19 +93,23 @@ function InstanceInspector({
   instance,
   serverOk,
   busy,
+  compareReport,
   onSelectImplementation,
   onUpdateConfig,
   onDeleteInstance,
   onRunWithImplementation,
+  onCompareImplementations,
 }: {
   project: Project
   instance: Instance
   serverOk: boolean | null
   busy: boolean
+  compareReport: ImplCompareReport | null
   onSelectImplementation: (instanceId: string, impl: string | null) => void
   onUpdateConfig: (instanceId: string, config: Instance['config']) => void
   onDeleteInstance: (instanceId: string) => void
   onRunWithImplementation?: (instanceId: string, impl: string | null) => void
+  onCompareImplementations?: (instanceId: string, implIds: string[]) => void
 }) {
   const cap = findCapability(project, instance.capability)
   const [impls, setImpls] = useState<ImplementationHit[]>([])
@@ -226,6 +242,26 @@ function InstanceInspector({
                 Run with current impl
               </button>
             )}
+            {onCompareImplementations && impls.length >= 2 && (
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 8, width: '100%' }}
+                disabled={busy || serverOk !== true}
+                title="Run the graph once per implementation; compare node + wall timings and output equality. Not a formal Gate E benchmark."
+                onClick={() =>
+                  onCompareImplementations(
+                    instance.id,
+                    impls.map(i => i.full_id),
+                  )
+                }
+              >
+                Compare all impls ({impls.length})
+              </button>
+            )}
+            {compareReport && compareReport.instance_id === instance.id && (
+              <CompareResults report={compareReport} />
+            )}
           </div>
         )}
 
@@ -245,5 +281,69 @@ function InstanceInspector({
         </button>
       </div>
     </aside>
+  )
+}
+
+function CompareResults({ report }: { report: ImplCompareReport }) {
+  return (
+    <div className="compare-panel" role="region" aria-label="Implementation compare">
+      <p className="muted" style={{ margin: '10px 0 6px' }}>
+        Compare · {report.rows.length} runs
+        {report.all_match ? (
+          <span className="ok"> · outputs match</span>
+        ) : (
+          <span className="danger"> · outputs differ</span>
+        )}
+        {report.fastest && (
+          <span className="muted">
+            {' '}
+            · fastest <code>{shortImplLabel(report.fastest)}</code>
+          </span>
+        )}
+      </p>
+      <p className="muted" style={{ fontSize: 11, marginBottom: 6 }}>
+        node = server trace for this instance · wall = client RTT (not Gate E)
+      </p>
+      <div className="compare-table">
+        <div className="compare-head">
+          <span>impl</span>
+          <span>node</span>
+          <span>wall</span>
+          <span>out</span>
+        </div>
+        {report.rows.map(row => {
+          const isFast = report.fastest === row.implementation
+          return (
+            <div
+              key={row.implementation}
+              className={`compare-row${isFast && row.ok ? ' fastest' : ''}${!row.ok ? ' bad' : ''}`}
+            >
+              <span className="compare-impl" title={row.implementation}>
+                {row.label}
+                {isFast && row.ok ? ' ★' : ''}
+              </span>
+              <span className="ms">
+                {row.node_ms != null ? `${row.node_ms.toFixed(2)}` : '—'}
+              </span>
+              <span className="ms">{row.wall_ms.toFixed(0)}</span>
+              <span className={row.ok ? (row.match_ref === false ? 'danger' : 'ok') : 'danger'}>
+                {!row.ok ? 'ERR' : row.match_ref === false ? '≠' : '≡'}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      {report.rows.some(r => r.error) && (
+        <ul className="compare-errors">
+          {report.rows
+            .filter(r => r.error)
+            .map(r => (
+              <li key={r.implementation} className="danger">
+                <code>{r.label}</code>: {r.error}
+              </li>
+            ))}
+        </ul>
+      )}
+    </div>
   )
 }

@@ -55,7 +55,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 | --- | --- |
 | **Library** | Search registry; **click** = details (not add); **Add** button or **drag** onto canvas |
 | **Canvas** | Typed WVX graph; ports, edges, drop-from-library |
-| **Inspector** | Contract, multi-impl picker + **Run** per impl, config JSON |
+| **Inspector** | Contract, multi-impl picker + **Run** per impl, **Compare all** timings, config JSON |
 | **Run** | Playground execute + per-node trace (**Ctrl+Enter**) |
 | **Validate** | Structural/type validation via the server |
 | **Export (Code)** | Generated Rust sources |

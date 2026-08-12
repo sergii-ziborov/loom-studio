@@ -298,6 +298,61 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   font-size: 11px !important;
 }
 
+/* ---- Impl compare (pilot timings, not Gate E) ---- */
+.compare-panel {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.compare-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: 11px/1.35 ui-monospace, Consolas, monospace;
+}
+.compare-head,
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 48px 44px 28px;
+  gap: 6px;
+  align-items: center;
+}
+.compare-head {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding-bottom: 2px;
+}
+.compare-row {
+  padding: 3px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+.compare-row.fastest {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-soft);
+}
+.compare-row.bad {
+  opacity: 0.85;
+}
+.compare-impl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.compare-errors {
+  margin: 8px 0 0;
+  padding-left: 1.1em;
+  font-size: 11px;
+}
+.compare-bottom {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  margin-top: 4px;
+  padding-top: 2px;
+}
+
 /* ---- Canvas ---- */
 .canvas-wrap {
   position: relative; min-height: 0; overflow: auto;
