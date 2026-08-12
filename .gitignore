@@ -9,3 +9,7 @@ private/
 *.private.md
 .env
 .env.*
+
+private/
+**/weavatrix_loom_full_roadmap*.md
+

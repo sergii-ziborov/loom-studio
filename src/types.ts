@@ -60,6 +60,8 @@ export interface Project {
   id: string
   name: string
   entrypoint?: string | null
+  /** Monotonic revision for GraphPatch base checks (PATCH-001). */
+  revision?: number
   instances: Instance[]
   bindings: Binding[]
   capabilities: Capability[]

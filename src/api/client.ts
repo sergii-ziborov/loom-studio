@@ -19,6 +19,54 @@ export class ApiError extends Error {
   }
 }
 
+/** Session token for loom-server (SEC-001). Bootstrap from /api/v1/auth/bootstrap. */
+let sessionToken: string | null =
+  (typeof localStorage !== 'undefined' && localStorage.getItem('loom-studio.wvxToken')) ||
+  null
+
+export function getSessionToken(): string | null {
+  return sessionToken
+}
+
+export function setSessionToken(token: string | null) {
+  sessionToken = token
+  try {
+    if (token) localStorage.setItem('loom-studio.wvxToken', token)
+    else localStorage.removeItem('loom-studio.wvxToken')
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function bootstrapSession(): Promise<string | null> {
+  try {
+    const res = await fetch('/api/v1/auth/bootstrap', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    })
+    if (!res.ok) return sessionToken
+    const body = (await res.json()) as { token?: string }
+    if (body.token) setSessionToken(body.token)
+    return sessionToken
+  } catch {
+    return sessionToken
+  }
+}
+
+function authHeaders(extra?: HeadersInit): HeadersInit {
+  const h: Record<string, string> = {
+    Accept: 'application/json',
+  }
+  if (extra) {
+    const e = new Headers(extra)
+    e.forEach((v, k) => {
+      h[k] = v
+    })
+  }
+  if (sessionToken) h['X-WVX-Token'] = sessionToken
+  return h
+}
+
 async function parseJson<T>(response: Response): Promise<T> {
   const text = await response.text()
   let parsed: unknown = null
@@ -59,6 +107,8 @@ async function parseJson<T>(response: Response): Promise<T> {
 
 export async function health(signal?: AbortSignal): Promise<boolean> {
   try {
+    // Bootstrap token early so subsequent API calls succeed after SEC-001.
+    if (!sessionToken) await bootstrapSession()
     const res = await fetch('/health', { signal, cache: 'no-store' })
     if (!res.ok) return false
     const body = await res.json().catch(() => null) as { ok?: boolean } | null
@@ -71,7 +121,7 @@ export async function health(signal?: AbortSignal): Promise<boolean> {
 export async function validateProject(project: Project): Promise<BusResponse<ValidationReport>> {
   const res = await fetch('/api/v1/project/validate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ project }),
   })
   return parseJson(res)
@@ -84,7 +134,7 @@ export async function runProject(
 ): Promise<BusResponse<RunResult>> {
   const res = await fetch('/api/v1/project/run', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ project, input_json: inputJson, impls }),
   })
   return parseJson(res)
@@ -96,20 +146,20 @@ export async function exportRust(
 ): Promise<BusResponse<GeneratedWorkspace>> {
   const res = await fetch('/api/v1/project/export-rust', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ project, impls }),
   })
   return parseJson(res)
 }
 
 export async function registrySummary(): Promise<BusResponse<RegistrySummary>> {
-  const res = await fetch('/api/v1/registry/summary', { headers: { Accept: 'application/json' } })
+  const res = await fetch('/api/v1/registry/summary', { headers: authHeaders() })
   return parseJson(res)
 }
 
 export async function registrySearch(q: string): Promise<BusResponse<CapabilityHit[]>> {
   const res = await fetch(`/api/v1/registry/search?q=${encodeURIComponent(q)}`, {
-    headers: { Accept: 'application/json' },
+    headers: authHeaders(),
   })
   return parseJson(res)
 }
@@ -120,14 +170,14 @@ export async function registryImplementations(
   const params = new URLSearchParams()
   if (capability) params.set('capability', capability)
   const res = await fetch(`/api/v1/registry/implementations?${params}`, {
-    headers: { Accept: 'application/json' },
+    headers: authHeaders(),
   })
   return parseJson(res)
 }
 
 export async function registryInspect(key: string): Promise<BusResponse<unknown>> {
   const res = await fetch(`/api/v1/registry/inspect/${encodeURIComponent(key)}`, {
-    headers: { Accept: 'application/json' },
+    headers: authHeaders(),
   })
   return parseJson(res)
 }
@@ -160,9 +210,8 @@ export interface AdmissionReport {
 /** Lifecycle vs evidence audit (overclaim = fail). Not full Gate E. */
 export async function registryAdmission(): Promise<BusResponse<AdmissionReport>> {
   const res = await fetch('/api/v1/registry/admission', {
-    headers: { Accept: 'application/json' },
+    headers: authHeaders(),
   })
-  // 422 still has a useful body
   return parseJson(res)
 }
 
@@ -170,19 +219,22 @@ export interface GraphPatch {
   ops: unknown[]
   rationale?: string
   unresolved?: string[]
+  base_revision?: number | null
+  patch_id?: string | null
 }
 
 export interface PatchApplyResult {
   project: Project
   validation: ValidationReport
   applied_ops: number
+  revision?: number
 }
 
 /** Propose GraphPatch relative to the current project (server diffs pilot recipe). */
 export async function proposePatch(project?: Project): Promise<BusResponse<GraphPatch>> {
   const res = await fetch('/api/v1/graph/propose_patch', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(project ? { project } : {}),
   })
   return parseJson(res)
@@ -203,7 +255,7 @@ export async function proposeIntent(
 ): Promise<BusResponse<IntentProposeResult>> {
   const res = await fetch('/api/v1/graph/propose_intent', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ project, intent }),
   })
   return parseJson(res)
@@ -213,10 +265,15 @@ export async function applyPatch(
   project: Project,
   patch: GraphPatch,
 ): Promise<BusResponse<PatchApplyResult>> {
+  // PATCH-001: stamp base_revision so server can reject stale applies.
+  const stamped: GraphPatch = {
+    ...patch,
+    base_revision: patch.base_revision ?? project.revision ?? 0,
+  }
   const res = await fetch('/api/v1/graph/apply_patch', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project, patch }),
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ project, patch: stamped }),
   })
   return parseJson(res)
 }
@@ -279,7 +336,7 @@ export interface ExtractReport {
 export async function forgeInventory(path: string): Promise<BusResponse<InventoryReport>> {
   const res = await fetch('/api/v1/forge/inventory', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ path }),
   })
   return parseJson(res)
@@ -288,7 +345,7 @@ export async function forgeInventory(path: string): Promise<BusResponse<Inventor
 export async function forgeExtract(path: string): Promise<BusResponse<ExtractReport>> {
   const res = await fetch('/api/v1/forge/extract', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ path }),
   })
   return parseJson(res)
@@ -325,7 +382,7 @@ export async function forgeDraft(
 ): Promise<BusResponse<DraftReport>> {
   const res = await fetch('/api/v1/forge/draft', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       path,
       name: opts?.name,
