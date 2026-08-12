@@ -400,7 +400,68 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .mode-tabs {
   display: flex; gap: 4px; margin-right: 8px;
 }
-.mode-tabs .tool { min-width: 64px; }
+.mode-tabs .tool {
+  min-width: 72px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.mode-kbd {
+  font: 10px/1 ui-monospace, Consolas, monospace;
+  opacity: 0.55;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 4px;
+  padding: 1px 4px;
+  min-width: 1.1em;
+  text-align: center;
+}
+.mode-tabs .tool.active .mode-kbd {
+  opacity: 0.9;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  color: var(--accent);
+}
+.mode-hint {
+  font-size: 11px;
+  margin-right: 10px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Projection chrome on canvas */
+.canvas-wrap.projection-run {
+  background:
+    radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--edge-run) 8%, transparent), transparent 55%),
+    var(--bg);
+}
+.canvas-wrap.projection-design.dropping-edge {
+  outline: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: -2px;
+}
+.edge-group.drop-target-edge .edge-line {
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-dasharray: 6 4;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 55%, transparent));
+}
+.edge-group.drop-target-edge .edge-port-label {
+  fill: var(--accent);
+  opacity: 1;
+  font-weight: 700;
+}
+.canvas-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  font-size: 11px;
+  pointer-events: none;
+  max-width: 70%;
+}
+.drop-edge-hint {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border)) !important;
+}
 
 .code-panel {
   flex: 1 1 auto;

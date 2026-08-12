@@ -98,3 +98,20 @@ export function ghostPath(from: Point, to: Point): string {
   const bend = Math.max(40, Math.min(140, Math.abs(dx) * 0.5 + 40))
   return `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`
 }
+
+/** Distance from point P to segment AB (for drop-on-edge hit tests). */
+export function distancePointToSegment(p: Point, a: Point, b: Point): number {
+  const abx = b.x - a.x
+  const aby = b.y - a.y
+  const len2 = abx * abx + aby * aby
+  if (len2 === 0) return Math.hypot(p.x - a.x, p.y - a.y)
+  let t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2
+  t = Math.max(0, Math.min(1, t))
+  const cx = a.x + t * abx
+  const cy = a.y + t * aby
+  return Math.hypot(p.x - cx, p.y - cy)
+}
+
+/** Hit threshold in SVG units for considering a drop “on” an edge. */
+export const EDGE_DROP_HIT_PX = 28
+

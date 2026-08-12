@@ -27,6 +27,11 @@ import {
 } from './model/compareImpls'
 import { edgeErrorPaths, localBindingDiagnostics } from './model/diagnostics'
 import {
+  insertCapabilityOnEdge,
+  midpointPosition,
+  type EdgePorts,
+} from './model/insertOnEdge'
+import {
   addInstanceFromCapability,
   autoLayout,
   connect,
@@ -60,6 +65,15 @@ import type {
 } from './types'
 
 type StudioMode = 'design' | 'run' | 'code' | 'forge'
+
+const MODE_META: Record<StudioMode, { label: string; hint: string; kbd: string }> = {
+  design: { label: 'Design', hint: 'Structure · bind · drop-on-edge', kbd: '1' },
+  run: { label: 'Run', hint: 'Playground · trace · compare', kbd: '2' },
+  code: { label: 'Code', hint: 'Exported Rust projection', kbd: '3' },
+  forge: { label: 'Forge', hint: 'Static inventory / extract', kbd: '4' },
+}
+
+const MODE_ORDER: StudioMode[] = ['design', 'run', 'code', 'forge']
 
 function downloadText(filename: string, text: string) {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
@@ -311,6 +325,17 @@ export default function App() {
         e.preventDefault()
         void doRun()
       }
+      // Projection switch: 1–4 when not typing in a field
+      const tag = (e.target as HTMLElement)?.tagName
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const idx = ['1', '2', '3', '4'].indexOf(e.key)
+        if (idx >= 0) {
+          e.preventDefault()
+          setMode(MODE_ORDER[idx]!)
+          setStatus(`${MODE_META[MODE_ORDER[idx]!].label} projection`)
+        }
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -402,6 +427,33 @@ export default function App() {
     })
     if (from) setConnectFrom(null)
   }
+
+  /** Library drop onto a binding: splice when types allow. */
+  const onDropOnEdge = useCallback(
+    (cap: Capability, edge: EdgePorts, position: { x: number; y: number }) => {
+      setMode('design')
+      setProjectTracked(p => {
+        const fromInst = p.instances.find(i => i.id === edge.from.instance)
+        const toInst = p.instances.find(i => i.id === edge.to.instance)
+        const mid = midpointPosition(
+          fromInst?.ui,
+          toInst?.ui,
+          position,
+        )
+        // Nudge so the card sits on the edge corridor, not under ports.
+        const place = {
+          x: Math.max(8, mid.x - 40),
+          y: Math.max(8, mid.y - 20),
+        }
+        const result = insertCapabilityOnEdge(p, cap, edge, place)
+        setStatus(result.message)
+        setSelection({ type: 'instance', id: result.instanceId })
+        setConnectFrom(null)
+        return result.project
+      })
+    },
+    [setProjectTracked],
+  )
 
   const doSave = () => {
     const meta = saveProject(project)
@@ -642,12 +694,28 @@ export default function App() {
       )}
 
       <div className="toolbar">
-        <div className="mode-tabs">
-          <button type="button" className={`tool${mode === 'design' ? ' active' : ''}`} onClick={() => setMode('design')}>Design</button>
-          <button type="button" className={`tool${mode === 'run' ? ' active' : ''}`} onClick={() => setMode('run')}>Run</button>
-          <button type="button" className={`tool${mode === 'code' ? ' active' : ''}`} onClick={() => setMode('code')}>Code</button>
-          <button type="button" className={`tool${mode === 'forge' ? ' active' : ''}`} onClick={() => setMode('forge')} title="Static crate inventory / extract">Forge</button>
+        <div className="mode-tabs" role="tablist" aria-label="Projections">
+          {MODE_ORDER.map(m => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              className={`tool${mode === m ? ' active' : ''}`}
+              title={`${MODE_META[m].hint} (key ${MODE_META[m].kbd})`}
+              onClick={() => {
+                setMode(m)
+                setStatus(`${MODE_META[m].label} projection`)
+              }}
+            >
+              <span className="mode-kbd">{MODE_META[m].kbd}</span>
+              {MODE_META[m].label}
+            </button>
+          ))}
         </div>
+        <span className="mode-hint muted" title="Keyboard 1–4 switches projection">
+          {MODE_META[mode].hint}
+        </span>
         <button type="button" className="btn" disabled={busy} onClick={doLoadPilot}>
           Load pilot
         </button>
@@ -767,6 +835,7 @@ export default function App() {
               connectFrom={connectFrom}
               runHighlight={runHighlight}
               edgeErrors={edgeErrors}
+              projection={mode === 'run' ? 'run' : 'design'}
               onSelect={setSelection}
               onMove={(id, pos) => setProjectTracked(p => setInstancePosition(p, id, pos))}
               onPortClick={onPortClick}
@@ -776,6 +845,7 @@ export default function App() {
                 setStatus('Binding removed')
               }}
               onDropCapability={(cap, pos) => onAddCapability(cap, pos)}
+              onDropOnEdge={onDropOnEdge}
             />
             <Inspector
               project={project}

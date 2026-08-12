@@ -2,17 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { WVX_CAP_MIME } from './LibraryPanel'
 import {
+  EDGE_DROP_HIT_PX,
   NODE_ACCENT_W,
   NODE_RX,
   NODE_TEXT_X,
   NODE_W,
   PORT_R,
   bindingPath,
+  distancePointToSegment,
   ghostPath,
   nodeHeight,
   portY,
   truncateLabel,
 } from '../model/geometry'
+import type { EdgePorts } from '../model/insertOnEdge'
+import { bindingKey } from '../model/insertOnEdge'
 import { findCapability } from '../model/project'
 import type { Capability, PortPath, Project, Selection, UiPosition } from '../types'
 import { capabilityKey, portTypeLabel } from '../types'
@@ -24,12 +28,20 @@ interface Props {
   runHighlight: Set<string>
   /** Keys like `a.bytes->b.bytes` for type-mismatch edges */
   edgeErrors?: Set<string>
+  /** Projection chrome: design | run (subtle canvas styling). */
+  projection?: 'design' | 'run'
   onSelect: (sel: Selection) => void
   onMove: (id: string, pos: UiPosition) => void
   onPortClick: (path: PortPath, isOutput: boolean) => void
   onDisconnect?: (from: PortPath, to: PortPath) => void
-  /** Drop capability from Library onto canvas at SVG coords. */
+  /** Drop capability from Library onto empty canvas at SVG coords. */
   onDropCapability?: (capability: Capability, position: UiPosition) => void
+  /** Drop capability onto a binding (insert-on-edge when types allow). */
+  onDropOnEdge?: (
+    capability: Capability,
+    edge: EdgePorts,
+    position: UiPosition,
+  ) => void
 }
 
 export function GraphCanvas({
@@ -38,17 +50,20 @@ export function GraphCanvas({
   connectFrom,
   runHighlight,
   edgeErrors,
+  projection = 'design',
   onSelect,
   onMove,
   onPortClick,
   onDisconnect,
   onDropCapability,
+  onDropOnEdge,
 }: Props) {
   const drag = useRef<{ id: string; ox: number; oy: number; moved: boolean } | null>(null)
   const skipClick = useRef(false)
   const svgRef = useRef<SVGSVGElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  const [dropEdgeKey, setDropEdgeKey] = useState<string | null>(null)
   const [, bump] = useState(0)
 
   const nodeMap = useMemo(
@@ -139,26 +154,57 @@ export function GraphCanvas({
     ? portAnchor(connectFrom.instance, connectFrom.port, 'out')
     : null
 
+  const findEdgeNear = useCallback((p: UiPosition): EdgePorts | null => {
+    let best: { edge: EdgePorts; dist: number } | null = null
+    for (const b of project.bindings) {
+      const fromPt = portAnchor(b.from.instance, b.from.port, 'out')
+      const toPt = portAnchor(b.to.instance, b.to.port, 'in')
+      if (!fromPt || !toPt) continue
+      // Use segment between port anchors (good enough vs full cubic for hit).
+      const d = distancePointToSegment(p, fromPt, toPt)
+      if (d <= EDGE_DROP_HIT_PX && (!best || d < best.dist)) {
+        best = { edge: { from: b.from, to: b.to }, dist: d }
+      }
+    }
+    return best?.edge ?? null
+  }, [project.bindings, portAnchor])
+
   const onDragOver = (e: ReactDragEvent) => {
-    if (!onDropCapability) return
+    if (!onDropCapability && !onDropOnEdge) return
     if ([...e.dataTransfer.types].includes(WVX_CAP_MIME) || e.dataTransfer.types.includes('text/plain')) {
       e.preventDefault()
       e.dataTransfer.dropEffect = 'copy'
+      const p = clientToSvg(e.clientX, e.clientY)
+      if (p && onDropOnEdge) {
+        const edge = findEdgeNear(p)
+        setDropEdgeKey(edge ? bindingKey(edge) : null)
+      }
     }
   }
 
+  const onDragLeave = (e: ReactDragEvent) => {
+    // Leaving the wrap clears edge highlight (ignore children).
+    if (e.currentTarget === e.target) setDropEdgeKey(null)
+  }
+
   const onDrop = (e: ReactDragEvent) => {
-    if (!onDropCapability) return
+    if (!onDropCapability && !onDropOnEdge) return
     const raw = e.dataTransfer.getData(WVX_CAP_MIME) || e.dataTransfer.getData('text/plain')
     if (!raw) return
     e.preventDefault()
+    setDropEdgeKey(null)
     try {
       const cap = JSON.parse(raw) as Capability
       if (!cap?.id || !cap?.version) return
       const p = clientToSvg(e.clientX, e.clientY)
       if (!p) return
-      // Offset so the card center lands near the cursor
-      onDropCapability(cap, { x: Math.max(8, p.x - NODE_W / 2), y: Math.max(8, p.y - 40) })
+      const place = { x: Math.max(8, p.x - NODE_W / 2), y: Math.max(8, p.y - 40) }
+      const edge = onDropOnEdge ? findEdgeNear(p) : null
+      if (edge && onDropOnEdge) {
+        onDropOnEdge(cap, edge, place)
+        return
+      }
+      onDropCapability?.(cap, place)
     } catch {
       /* not a capability payload */
     }
@@ -167,13 +213,19 @@ export function GraphCanvas({
   return (
     <div
       ref={wrapRef}
-      className={`canvas-wrap${connectFrom ? ' connecting' : ''}${onDropCapability ? ' drop-target' : ''}`}
+      className={
+        `canvas-wrap projection-${projection}` +
+        `${connectFrom ? ' connecting' : ''}` +
+        `${onDropCapability || onDropOnEdge ? ' drop-target' : ''}` +
+        `${dropEdgeKey ? ' dropping-edge' : ''}`
+      }
       onPointerDown={e => {
         if (e.target === e.currentTarget || (e.target as Element).classList?.contains('canvas-bg')) {
           onSelect(null)
         }
       }}
       onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       <svg
@@ -256,18 +308,28 @@ export function GraphCanvas({
               && selection.to === toKey
             const ran = runHighlight.has(b.from.instance) && runHighlight.has(b.to.instance)
             const errKey = `${fromKey}->${toKey}`
+            const edgeKey = `${fromKey}->${toKey}`
             const hasError = edgeErrors?.has(errKey) || edgeErrors?.has(`${fromKey}→${toKey}`)
+            const dropTarget = dropEdgeKey === edgeKey || dropEdgeKey === bindingKey(b)
             const marker = hasError
               ? 'url(#arrow-error)'
-              : selected
+              : dropTarget
                 ? 'url(#arrow-active)'
-                : ran
-                  ? 'url(#arrow-run)'
-                  : 'url(#arrow)'
+                : selected
+                  ? 'url(#arrow-active)'
+                  : ran
+                    ? 'url(#arrow-run)'
+                    : 'url(#arrow)'
             return (
               <g
                 key={`${fromKey}->${toKey}-${i}`}
-                className={`edge-group${selected ? ' selected' : ''}${ran ? ' ran' : ''}${hasError ? ' error' : ''}`}
+                className={
+                  `edge-group` +
+                  `${selected ? ' selected' : ''}` +
+                  `${ran ? ' ran' : ''}` +
+                  `${hasError ? ' error' : ''}` +
+                  `${dropTarget ? ' drop-target-edge' : ''}`
+                }
                 onPointerDown={e => {
                   e.stopPropagation()
                   onSelect({ type: 'binding', from: fromKey, to: toKey })
@@ -285,7 +347,11 @@ export function GraphCanvas({
                   y={geo.label.y - 8}
                   textAnchor="middle"
                 >
-                  {hasError ? '⚠ type mismatch' : `${b.from.port} → ${b.to.port}`}
+                  {dropTarget
+                    ? '⬇ drop to insert'
+                    : hasError
+                      ? '⚠ type mismatch'
+                      : `${b.from.port} → ${b.to.port}`}
                 </text>
               </g>
             )
@@ -405,13 +471,23 @@ export function GraphCanvas({
       {project.instances.length === 0 && (
         <div className="canvas-empty">
           <strong>Empty graph</strong>
-          <span>Add a capability from the library, or load the pilot fixture.</span>
+          <span>Drag a capability from the library, or load the pilot fixture.</span>
+        </div>
+      )}
+      {project.instances.length > 0 && !connectFrom && projection === 'design' && (
+        <div className="canvas-hint muted">
+          Drag library onto canvas or onto an edge to insert · double-click edge to remove
         </div>
       )}
       {connectFrom && (
         <div className="connect-hint">
           Connecting <code>{connectFrom.instance}.{connectFrom.port}</code>
           {' '}→ click an input port · Esc to cancel · double-click edge to remove
+        </div>
+      )}
+      {dropEdgeKey && (
+        <div className="connect-hint drop-edge-hint">
+          Release to insert on edge <code>{dropEdgeKey.replace('->', ' → ')}</code>
         </div>
       )}
     </div>

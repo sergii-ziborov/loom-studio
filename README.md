@@ -54,7 +54,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 | Area | Behavior |
 | --- | --- |
 | **Library** | Search registry; **click** = details (not add); **Add** button or **drag** onto canvas |
-| **Canvas** | Typed WVX graph; ports, edges, drop-from-library |
+| **Canvas** | Typed WVX graph; ports, edges, **drop-from-library** / **drop-on-edge** insert |
 | **Inspector** | Contract, multi-impl picker + **Run** per impl, **Compare all** timings, config JSON |
 | **Run** | Playground execute + per-node trace (**Ctrl+Enter**) |
 | **Validate** | Structural/type validation via the server |
@@ -71,9 +71,22 @@ patches are performed by `loom-server` / `wvx-command-bus`.
 - **Green ports** = outputs, **blue ports** = inputs
 - Click output → input to bind; **Esc** cancels connect
 - Output port also filters Library by compatible input type
+- **Drag** a library capability onto the canvas to add a node
+- **Drop on an edge** inserts the capability and rewires when types allow (splice)
 - **Double-click** an edge (or Delete) to remove a binding
 - **Auto-layout** arranges the graph left-to-right from bindings
 - Bottom **splitter** resizes the run-trace / output panel
+
+### Projections (modes)
+
+| Key | Mode | Focus |
+| --- | --- | --- |
+| **1** | Design | Structure, bind, library, drop-on-edge |
+| **2** | Run | Playground, per-node trace, impl compare |
+| **3** | Code | Exported Rust sources |
+| **4** | Forge | Static crate inventory / extract |
+
+Same WVX project; projections only change which shell is active (not a second backend).
 
 ### Save / restore
 
