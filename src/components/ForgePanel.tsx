@@ -1,50 +1,77 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  forgeCompile,
   forgeDraft,
   forgeExtract,
+  forgeGateC,
   forgeInventory,
   forgeMatch,
   type AdapterDraft,
   type ApiCandidate,
+  type CompileBatchReport,
   type DraftReport,
   type ExtractReport,
+  type GateCReport,
   type InventoryReport,
   type MatchReport,
   type PackageInventory,
 } from '../api/client'
 
 const PATH_KEY = 'loom-studio.forge.path'
+const OUT_KEY = 'loom-studio.forge.out_dir'
+const WS_KEY = 'loom-studio.forge.workspace'
 
 interface Props {
   serverOk: boolean | null
   onStatus: (msg: string) => void
 }
 
+function loadKey(key: string, fallback = '') {
+  try {
+    return localStorage.getItem(key) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function ForgePanel({ serverOk, onStatus }: Props) {
-  const [path, setPath] = useState(() => {
-    try {
-      return localStorage.getItem(PATH_KEY) ?? ''
-    } catch {
-      return ''
-    }
-  })
+  const [path, setPath] = useState(() => loadKey(PATH_KEY))
+  const [outDir, setOutDir] = useState(() => loadKey(OUT_KEY))
+  const [workspace, setWorkspace] = useState(() => loadKey(WS_KEY))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [inventory, setInventory] = useState<InventoryReport | null>(null)
   const [extract, setExtract] = useState<ExtractReport | null>(null)
   const [drafts, setDrafts] = useState<DraftReport | null>(null)
   const [matches, setMatches] = useState<MatchReport | null>(null)
+  const [compile, setCompile] = useState<CompileBatchReport | null>(null)
+  const [gateC, setGateC] = useState<GateCReport | null>(null)
   const [selectedDraft, setSelectedDraft] = useState<AdapterDraft | null>(null)
   const [nameFilter, setNameFilter] = useState('')
   const [selectedPkg, setSelectedPkg] = useState<string | null>(null)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [q, setQ] = useState('')
+  const [runCheck, setRunCheck] = useState(true)
 
   useEffect(() => {
     try {
       if (path.trim()) localStorage.setItem(PATH_KEY, path.trim())
     } catch { /* ignore */ }
   }, [path])
+
+  useEffect(() => {
+    try {
+      if (outDir.trim()) localStorage.setItem(OUT_KEY, outDir.trim())
+    } catch { /* ignore */ }
+  }, [outDir])
+
+  useEffect(() => {
+    try {
+      if (workspace.trim()) localStorage.setItem(WS_KEY, workspace.trim())
+    } catch { /* ignore */ }
+  }, [workspace])
+
+  const pkgOrPath = () => (selectedPkg ?? path).trim()
 
   const runInventory = async () => {
     if (serverOk !== true) {
@@ -61,12 +88,14 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     setExtract(null)
     setDrafts(null)
     setMatches(null)
+    setCompile(null)
     setSelectedDraft(null)
     try {
       const res = await forgeInventory(p)
       if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'inventory failed')
       setInventory(res.data)
       setSelectedPkg(res.data.packages[0]?.path ?? null)
+      if (!workspace.trim()) setWorkspace(p)
       onStatus(`Forge inventory: ${res.data.packages.length} package(s) under ${res.data.root}`)
     } catch (e) {
       setInventory(null)
@@ -95,8 +124,14 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       setExtract(res.data)
       setDrafts(null)
       setMatches(null)
+      setCompile(null)
       setSelectedDraft(null)
-      onStatus(`Forge extract: ${res.data.candidates.length} candidate(s) in ${res.data.package_name}`)
+      const ast = res.data.files_ast ?? 0
+      const line = res.data.files_line_fallback ?? 0
+      onStatus(
+        `Forge extract: ${res.data.candidates.length} candidate(s) in ${res.data.package_name}` +
+          (ast || line ? ` · AST files=${ast} line_fallback=${line}` : ''),
+      )
     } catch (e) {
       setExtract(null)
       setError(e instanceof Error ? e.message : 'Extract failed')
@@ -111,7 +146,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       setError('loom-server offline')
       return
     }
-    const p = (selectedPkg ?? path).trim()
+    const p = pkgOrPath()
     if (!p) {
       setError('Select a package or enter a path')
       return
@@ -142,7 +177,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       setError('loom-server offline')
       return
     }
-    const p = (selectedPkg ?? path).trim()
+    const p = pkgOrPath()
     if (!p) {
       setError('Select a package or enter a path')
       return
@@ -167,6 +202,70 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       setSelectedDraft(null)
       setError(e instanceof Error ? e.message : 'Draft failed')
       onStatus(e instanceof Error ? e.message : 'Draft failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runCompile = async () => {
+    if (serverOk !== true) {
+      setError('loom-server offline')
+      return
+    }
+    const p = pkgOrPath()
+    const out = outDir.trim()
+    if (!p) {
+      setError('Select a package or enter a path')
+      return
+    }
+    if (!out) {
+      setError('Enter compile out_dir (absolute path on loom-server host, under workspace roots)')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const res = await forgeCompile(p, out, {
+        name: nameFilter.trim() || undefined,
+        check: runCheck,
+      })
+      if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'compile failed')
+      setCompile(res.data)
+      const ok = res.data.adapters.filter(a => a.compile_ok === true).length
+      onStatus(
+        `Forge compile: ${res.data.adapters.length} adapter(s) · rate=${res.data.compile_rate.toFixed(2)} · ok=${ok}` +
+          (runCheck ? ' (cargo check)' : ' (write only)'),
+      )
+    } catch (e) {
+      setCompile(null)
+      setError(e instanceof Error ? e.message : 'Compile failed')
+      onStatus(e instanceof Error ? e.message : 'Compile failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runGateC = async () => {
+    if (serverOk !== true) {
+      setError('loom-server offline')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const res = await forgeGateC({
+        workspace: workspace.trim() || path.trim() || undefined,
+        check: runCheck,
+      })
+      if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'gate-c failed')
+      setGateC(res.data)
+      onStatus(
+        `Gate C pilot: go=${res.data.pilot_go} · extract=${res.data.extraction_recall.toFixed(2)} · map=${res.data.mapping_accuracy.toFixed(2)} · compile=${res.data.compile_rate.toFixed(2)}`,
+      )
+    } catch (e) {
+      setGateC(null)
+      setError(e instanceof Error ? e.message : 'Gate C failed')
+      onStatus(e instanceof Error ? e.message : 'Gate C failed')
     } finally {
       setBusy(false)
     }
@@ -200,7 +299,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     return extract.candidates.filter(c => {
       if (kindFilter !== 'all' && c.kind !== kindFilter) return false
       if (tokens.length === 0) return true
-      const hay = `${c.name} ${c.kind} ${c.signature} ${c.path}`.toLowerCase()
+      const hay = `${c.name} ${c.kind} ${c.signature} ${c.path} ${c.module_path ?? ''}`.toLowerCase()
       return tokens.every(t => hay.includes(t))
     })
   }, [extract, kindFilter, q])
@@ -210,19 +309,22 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     return [...new Set(extract.candidates.map(c => c.kind))].sort()
   }, [extract])
 
+  const disabled = busy || serverOk !== true
+  const hasPkg = Boolean(selectedPkg || path.trim())
+
   return (
     <div className="forge-panel" aria-label="Loom Forge">
       <div className="forge-toolbar">
         <div className="forge-intro">
           <strong>Forge</strong>
           <span className="muted">
-            Static inventory → extract → <strong>capability match</strong> → adapter draft
-            (no build.rs, no network). Path is on the <em>loom-server host</em>.
-            Drafts are <code>inventory_only</code>; mapping never admits.
+            Inventory → AST extract → match → draft → <strong>compile</strong> (FORGE-008) →{' '}
+            <strong>Gate C</strong> pilot metrics. Paths are on the <em>loom-server host</em>.
+            Never admits; evidence stays absent.
           </span>
         </div>
         <label className="forge-path">
-          <span className="muted">Path</span>
+          <span className="muted">Path (crate / workspace)</span>
           <input
             type="text"
             value={path}
@@ -231,32 +333,56 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             onKeyDown={e => {
               if (e.key === 'Enter') void runInventory()
             }}
-            disabled={busy || serverOk !== true}
+            disabled={disabled}
           />
         </label>
         <label className="forge-path">
-          <span className="muted">Draft name filter</span>
+          <span className="muted">Draft / compile name filter</span>
           <input
             type="text"
             value={nameFilter}
             placeholder="optional fn name substring"
             onChange={e => setNameFilter(e.target.value)}
-            disabled={busy || serverOk !== true}
+            disabled={disabled}
           />
         </label>
+        <label className="forge-path">
+          <span className="muted">Compile out_dir (host)</span>
+          <input
+            type="text"
+            value={outDir}
+            placeholder="C:\temp\loom-forge-adapters"
+            onChange={e => setOutDir(e.target.value)}
+            disabled={disabled}
+          />
+        </label>
+        <label className="forge-path">
+          <span className="muted">Gate C workspace (optional)</span>
+          <input
+            type="text"
+            value={workspace}
+            placeholder="defaults to Path / monorepo root on server"
+            onChange={e => setWorkspace(e.target.value)}
+            disabled={disabled}
+          />
+        </label>
+        <label className="forge-check">
+          <input
+            type="checkbox"
+            checked={runCheck}
+            onChange={e => setRunCheck(e.target.checked)}
+            disabled={disabled}
+          />
+          <span className="muted">cargo check (compile / Gate C)</span>
+        </label>
         <div className="forge-actions">
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy || serverOk !== true}
-            onClick={() => void runInventory()}
-          >
+          <button type="button" className="btn primary" disabled={disabled} onClick={() => void runInventory()}>
             Inventory
           </button>
           <button
             type="button"
             className="btn"
-            disabled={busy || serverOk !== true || !(selectedPkg || path.trim())}
+            disabled={disabled || !hasPkg}
             onClick={() => void runExtract()}
           >
             Extract public API
@@ -264,7 +390,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
           <button
             type="button"
             className="btn"
-            disabled={busy || serverOk !== true || !(selectedPkg || path.trim())}
+            disabled={disabled || !hasPkg}
             title="FORGE-007: map fn shapes onto registry capability ontology"
             onClick={() => void runMatch()}
           >
@@ -273,11 +399,29 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
           <button
             type="button"
             className="btn"
-            disabled={busy || serverOk !== true || !(selectedPkg || path.trim())}
-            title="Generate capability + implementation + Rust stub drafts (inventory_only; uses ontology match)"
+            disabled={disabled || !hasPkg}
+            title="Generate capability + implementation + Rust stub drafts"
             onClick={() => void runDraft()}
           >
             Draft adapters
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={disabled || !hasPkg || !outDir.trim()}
+            title="FORGE-008: write path-dep adapter crates; optional cargo check"
+            onClick={() => void runCompile()}
+          >
+            Compile adapters
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={disabled}
+            title="Gate C pilot economics harness (fixture metrics)"
+            onClick={() => void runGateC()}
+          >
+            Gate C pilot
           </button>
         </div>
         {error && <p className="danger forge-error">{error}</p>}
@@ -326,7 +470,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
           </h3>
           {!extract && (
             <p className="muted">
-              Select a package and click <strong>Extract public API</strong> (reads <code>src/</code> only).
+              Select a package and click <strong>Extract public API</strong> (FORGE-004 AST + line fallback).
             </p>
           )}
           {extract && (
@@ -347,18 +491,26 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
                 </select>
               </div>
               <p className="muted">
-                Status: <code>{extract.status}</code> · root <code>{extract.root}</code>
+                Status: <code>{extract.status}</code>
+                {extract.files_ast != null && (
+                  <> · AST=<code>{extract.files_ast}</code> line=<code>{extract.files_line_fallback ?? 0}</code></>
+                )}
+                {' · '}root <code>{extract.root}</code>
               </p>
               <div className="forge-cand-list">
                 {filteredCandidates.map((c, i) => (
                   <article key={`${c.path}:${c.line}:${c.name}:${i}`} className="forge-cand">
                     <header>
                       <span className="chip">{c.kind}</span>
+                      {c.extractor && <span className="chip muted-chip">{c.extractor}</span>}
                       <strong>{c.name}</strong>
                       <span className="muted"> L{c.line}</span>
                     </header>
                     <code className="forge-sig">{c.signature}</code>
-                    <span className="muted forge-cand-path">{c.path}</span>
+                    <span className="muted forge-cand-path">
+                      {c.path}
+                      {c.module_path ? ` · mod ${c.module_path}` : ''}
+                    </span>
                     {(c.shape.inputs.length > 0 || c.shape.outputs.length > 0 || c.shape.notes.length > 0) && (
                       <div className="forge-shape">
                         {c.shape.inputs.length > 0 && (
@@ -382,18 +534,77 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
           )}
         </section>
 
-        <section className="forge-col forge-drafts" aria-label="Adapter drafts">
+        <section className="forge-col forge-drafts" aria-label="Adapter drafts and metrics">
           <h3>
-            Adapter drafts
-            {drafts ? ` · ${drafts.package_name} (${drafts.drafts.length})` : ''}
+            Drafts / compile / Gate C
+            {drafts ? ` · drafts ${drafts.drafts.length}` : ''}
           </h3>
-          {!drafts && !matches && (
+          {!drafts && !matches && !compile && !gateC && (
             <p className="muted">
-              <strong>Match capabilities</strong> maps fn shapes to the registry ontology
-              (FORGE-007). <strong>Draft adapters</strong> reuses existing contracts when shape matches;
-              otherwise proposes a new capability. Status is always <code>inventory_only</code>.
+              <strong>Match</strong> → ontology. <strong>Draft</strong> → manifests.
+              <strong> Compile</strong> → FORGE-008 path-dep crates (+ optional cargo check).
+              <strong> Gate C</strong> → pilot economics on the monorepo fixture set.
             </p>
           )}
+
+          {gateC && (
+            <div className={`forge-gatec ${gateC.pilot_go ? 'ok-block' : 'warn-block'}`}>
+              <p className={gateC.pilot_go ? 'ok' : 'danger'}>
+                Gate C pilot · <strong>go={String(gateC.pilot_go)}</strong>
+                {' · '}extract={gateC.extraction_recall.toFixed(2)}
+                {' · '}map={gateC.mapping_accuracy.toFixed(2)}
+                {' · '}compile={gateC.compile_rate.toFixed(2)}
+                {' · '}false_map={gateC.false_semantic_mappings}
+              </p>
+              <ul className="forge-draft-list">
+                {gateC.cases.map((c, i) => (
+                  <li key={`${c.package_rel}:${c.fn_name}:${i}`}>
+                    <div className="forge-pkg">
+                      <strong>{c.fn_name}</strong>
+                      <span className={`chip ${c.mapping_correct ? 'chip-ok' : 'chip-bad'}`}>
+                        {c.mapping_correct ? 'map ok' : 'map fail'}
+                      </span>
+                      {c.compile?.compile_ok != null && (
+                        <span className={`chip ${c.compile.compile_ok ? 'chip-ok' : 'chip-bad'}`}>
+                          {c.compile.compile_ok ? 'check ok' : 'check fail'}
+                        </span>
+                      )}
+                      <em>{c.mapped_capability || c.expected_capability || '—'}</em>
+                      <span className="muted">{c.package_rel}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {gateC.notes[0] && <p className="muted forge-note">{gateC.notes[0]}</p>}
+            </div>
+          )}
+
+          {compile && (
+            <div className="forge-compile-summary">
+              <p className="ok">
+                Compile · rate=<code>{compile.compile_rate.toFixed(2)}</code>
+                {' · '}{compile.adapters.length} adapter(s)
+                {' · '}<code>{compile.out_root}</code>
+              </p>
+              <ul className="forge-draft-list">
+                {compile.adapters.map(a => (
+                  <li key={a.implementation_id || a.crate_name}>
+                    <div className="forge-pkg">
+                      <strong>{a.crate_name || a.implementation_id}</strong>
+                      <span className="chip">{a.status}</span>
+                      {a.compile_ok != null && (
+                        <span className={`chip ${a.compile_ok ? 'chip-ok' : 'chip-bad'}`}>
+                          {a.compile_ok ? 'check ok' : 'check fail'}
+                        </span>
+                      )}
+                      <em>{a.capability_key}</em>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {matches && (
             <div className="forge-match-summary">
               <p className="ok">
@@ -413,6 +624,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
               </ul>
             </div>
           )}
+
           {drafts && (
             <>
               <p className={drafts.drafts.length ? 'ok' : 'muted'}>

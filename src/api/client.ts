@@ -324,6 +324,9 @@ export interface ApiCandidate {
   line: number
   signature: string
   shape: CandidateShape
+  /** FORGE-004: `ast` | `line` */
+  extractor?: string
+  module_path?: string | null
 }
 
 export interface ExtractReport {
@@ -331,6 +334,9 @@ export interface ExtractReport {
   package_name: string
   candidates: ApiCandidate[]
   status: string
+  /** FORGE-004 */
+  files_ast?: number
+  files_line_fallback?: number
 }
 
 export async function forgeInventory(path: string): Promise<BusResponse<InventoryReport>> {
@@ -426,6 +432,86 @@ export async function forgeDraft(
       path,
       name: opts?.name,
       out_dir: opts?.out_dir,
+    }),
+  })
+  return parseJson(res)
+}
+
+export interface CompileAdapterReport {
+  implementation_id: string
+  crate_name: string
+  out_dir: string
+  capability_key: string
+  mapping_kind: string
+  status: string
+  compile_ok?: boolean | null
+  compile_log?: string | null
+  files_written: number
+  sdk_emit_template?: string | null
+  notes: string[]
+}
+
+export interface CompileBatchReport {
+  package_root: string
+  out_root: string
+  adapters: CompileAdapterReport[]
+  compile_rate: number
+  notes: string[]
+}
+
+/** FORGE-008: write compileable adapter crates; optional cargo check on server host. */
+export async function forgeCompile(
+  path: string,
+  outDir: string,
+  opts?: { name?: string; check?: boolean },
+): Promise<BusResponse<CompileBatchReport>> {
+  const res = await fetch('/api/v1/forge/compile', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      path,
+      out_dir: outDir,
+      name: opts?.name,
+      check: opts?.check ?? true,
+    }),
+  })
+  return parseJson(res)
+}
+
+export interface GateCCaseResult {
+  package_rel: string
+  fn_name: string
+  expected_capability: string
+  found: boolean
+  extractor?: string | null
+  mapping_kind?: string | null
+  mapped_capability?: string | null
+  mapping_correct: boolean
+  compile?: CompileAdapterReport | null
+  notes: string[]
+}
+
+export interface GateCReport {
+  cases: GateCCaseResult[]
+  extraction_recall: number
+  mapping_accuracy: number
+  compile_rate: number
+  false_semantic_mappings: number
+  pilot_go: boolean
+  notes: string[]
+}
+
+/** Gate C pilot economics harness (fixture metrics; not production admit). */
+export async function forgeGateC(opts?: {
+  workspace?: string
+  check?: boolean
+}): Promise<BusResponse<GateCReport>> {
+  const res = await fetch('/api/v1/forge/gate-c', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      workspace: opts?.workspace,
+      check: opts?.check ?? true,
     }),
   })
   return parseJson(res)

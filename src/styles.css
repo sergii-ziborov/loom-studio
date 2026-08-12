@@ -585,6 +585,26 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 }
 .forge-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .forge-error { margin: 0; }
+.forge-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.forge-check input { margin: 0; }
+.forge-gatec,
+.forge-compile-summary,
+.forge-match-summary {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.forge-gatec.ok-block { border-left: 3px solid var(--ok, #3d9a6a); padding-left: 8px; }
+.forge-gatec.warn-block { border-left: 3px solid var(--danger, #c44); padding-left: 8px; }
+.chip-ok { background: color-mix(in srgb, var(--ok, #3d9a6a) 25%, transparent); }
+.chip-bad { background: color-mix(in srgb, var(--danger, #c44) 25%, transparent); }
+.muted-chip { opacity: 0.75; font-size: 10px; }
+.forge-note { font-size: 11px; margin: 6px 0 0; }
 .forge-body {
   flex: 1 1 auto;
   min-height: 0;
