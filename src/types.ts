@@ -105,12 +105,28 @@ export interface CapabilityHit {
   implementation_count: number
 }
 
+/** Discrete evidence axis values (ADR-0008). */
+export type AxisFact = 'pass' | 'fail' | 'absent' | 'unknown' | string
+
+/** Lifecycle chip — not a readiness percentage. */
+export type LifecycleStatus =
+  | 'inventory_only'
+  | 'candidate'
+  | 'conformant'
+  | 'admitted'
+  | string
+
 export interface ImplementationHit {
   full_id: string
   capability: string
   source_kind: string
   package: string
   adapter?: string | null
+  /** inventory_only | candidate | conformant | admitted */
+  status?: LifecycleStatus
+  /** build / conformance / benchmark / license / security → pass|fail|absent|unknown */
+  evidence?: Record<string, AxisFact>
+  notes?: string | null
 }
 
 export interface RegistrySummary {

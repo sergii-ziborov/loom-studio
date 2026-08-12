@@ -274,12 +274,20 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 }
 .impl-swap-list { display: flex; flex-direction: column; gap: 6px; }
 .impl-row {
-  display: flex; gap: 6px; align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 .impl-row.active .impl-chip {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-soft);
+}
+.impl-row-main {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 .impl-chip {
   flex: 1 1 auto; min-width: 0;
@@ -296,6 +304,68 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   flex: 0 0 auto;
   padding: 5px 9px !important;
   font-size: 11px !important;
+}
+
+/* Evidence / lifecycle chips (ADR-0008 — no readiness %) */
+.evidence-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-top: 2px;
+}
+.evidence-chips.compact { margin-top: 0; }
+.ev-status,
+.ev-axis {
+  font: 10px/1.2 ui-monospace, Consolas, monospace;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.ev-status.conformant {
+  color: var(--ok, #3ecf8e);
+  border-color: color-mix(in srgb, var(--ok, #3ecf8e) 45%, var(--border));
+  background: color-mix(in srgb, var(--ok, #3ecf8e) 12%, transparent);
+}
+.ev-status.candidate {
+  color: #e6b84d;
+  border-color: color-mix(in srgb, #e6b84d 45%, var(--border));
+  background: color-mix(in srgb, #e6b84d 12%, transparent);
+}
+.ev-status.inventory {
+  color: var(--muted);
+}
+.ev-status.admitted {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: var(--accent-soft);
+}
+.ev-axis.pass {
+  color: var(--ok, #3ecf8e);
+  border-color: color-mix(in srgb, var(--ok, #3ecf8e) 35%, var(--border));
+}
+.ev-axis.fail {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+.ev-axis.absent,
+.ev-axis.unknown {
+  color: var(--muted);
+  opacity: 0.9;
+}
+.ev-notes {
+  font-size: 10px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-impl-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
 }
 
 /* ---- Impl compare (pilot timings, not Gate E) ---- */

@@ -53,7 +53,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 
 | Area | Behavior |
 | --- | --- |
-| **Library** | Search registry; **click** = details (not add); **Add** button or **drag** onto canvas |
+| **Library** | Search registry; **click** = details (lifecycle + evidence chips); **Add** or **drag** |
 | **Canvas** | Typed WVX graph; ports, edges, **drop-from-library** / **drop-on-edge** insert |
 | **Inspector** | Contract, multi-impl picker + **Run** per impl, **Compare all** timings, config JSON |
 | **Run** | Playground execute + per-node trace (**Ctrl+Enter**) |

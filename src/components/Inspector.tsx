@@ -5,6 +5,7 @@ import { shortImplLabel } from '../model/compareImpls'
 import { findCapability, describeInstance } from '../model/project'
 import type { ImplementationHit, Instance, Project, Selection } from '../types'
 import { capabilityKey } from '../types'
+import { EvidenceChips } from './EvidenceChips'
 
 interface Props {
   project: Project
@@ -183,7 +184,7 @@ function InstanceInspector({
             <option value="">(registry / pilot default)</option>
             {impls.map(imp => (
               <option key={imp.full_id} value={imp.full_id}>
-                {imp.full_id} · {imp.source_kind}
+                {imp.full_id} · {imp.status || 'candidate'} · {imp.source_kind}
               </option>
             ))}
           </select>
@@ -207,26 +208,33 @@ function InstanceInspector({
                 const active = instance.implementation === imp.full_id
                 return (
                   <div key={imp.full_id} className={`impl-row${active ? ' active' : ''}`}>
-                    <button
-                      type="button"
-                      className="impl-chip"
-                      disabled={busy}
-                      title={`${imp.package} · ${imp.source_kind}`}
-                      onClick={() => onSelectImplementation(instance.id, imp.full_id)}
-                    >
-                      {imp.full_id.replace(/@\d+$/, '')}
-                    </button>
-                    {onRunWithImplementation && (
+                    <div className="impl-row-main">
                       <button
                         type="button"
-                        className="btn primary impl-run"
-                        disabled={busy || serverOk !== true}
-                        title="Select this impl and run the graph"
-                        onClick={() => onRunWithImplementation(instance.id, imp.full_id)}
+                        className="impl-chip"
+                        disabled={busy}
+                        title={`${imp.package} · ${imp.source_kind}${imp.notes ? ` · ${imp.notes}` : ''}`}
+                        onClick={() => onSelectImplementation(instance.id, imp.full_id)}
                       >
-                        Run
+                        {imp.full_id.replace(/@\d+$/, '')}
                       </button>
-                    )}
+                      {onRunWithImplementation && (
+                        <button
+                          type="button"
+                          className="btn primary impl-run"
+                          disabled={busy || serverOk !== true}
+                          title="Select this impl and run the graph"
+                          onClick={() => onRunWithImplementation(instance.id, imp.full_id)}
+                        >
+                          Run
+                        </button>
+                      )}
+                    </div>
+                    <EvidenceChips
+                      status={imp.status}
+                      evidence={imp.evidence}
+                      compact
+                    />
                   </div>
                 )
               })}

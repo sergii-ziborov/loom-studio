@@ -14,6 +14,7 @@ import type {
   RegistrySummary,
   UiPosition,
 } from '../types'
+import { EvidenceChips } from './EvidenceChips'
 import { portTypeLabel } from '../types'
 
 export const WVX_CAP_MIME = 'application/x-wvx-capability'
@@ -343,13 +344,26 @@ export function LibraryPanel({
               </p>
             )}
 
-            <span className="muted" style={{ display: 'block', marginTop: 10 }}>Implementations</span>
+            <span className="muted" style={{ display: 'block', marginTop: 10 }}>
+              Implementations
+              <span className="muted" style={{ fontWeight: 400 }}>
+                {' '}
+                · lifecycle + evidence (no readiness %)
+              </span>
+            </span>
             <ul className="lib-impls">
               {detail.impls.length === 0 && <li className="muted">None listed in registry</li>}
               {detail.impls.map(imp => (
-                <li key={imp.full_id}>
-                  <code>{imp.full_id}</code>
-                  <span className="muted"> · {imp.source_kind} · {imp.package}</span>
+                <li key={imp.full_id} className="lib-impl-row">
+                  <div>
+                    <code>{imp.full_id}</code>
+                    <span className="muted"> · {imp.source_kind} · {imp.package}</span>
+                  </div>
+                  <EvidenceChips
+                    status={imp.status}
+                    evidence={imp.evidence}
+                    notes={imp.notes}
+                  />
                 </li>
               ))}
             </ul>
