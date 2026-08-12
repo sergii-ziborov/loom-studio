@@ -132,6 +132,40 @@ export async function registryInspect(key: string): Promise<BusResponse<unknown>
   return parseJson(res)
 }
 
+export interface AdmissionFinding {
+  code: string
+  severity: string
+  message: string
+}
+
+export interface ImplementationAdmission {
+  full_id: string
+  capability: string
+  declared: string
+  justified: string
+  ok: boolean
+  overclaim: boolean
+  underclaim: boolean
+  findings: AdmissionFinding[]
+}
+
+export interface AdmissionReport {
+  ok: boolean
+  checked: number
+  overclaims: number
+  underclaims: number
+  items: ImplementationAdmission[]
+}
+
+/** Lifecycle vs evidence audit (overclaim = fail). Not full Gate E. */
+export async function registryAdmission(): Promise<BusResponse<AdmissionReport>> {
+  const res = await fetch('/api/v1/registry/admission', {
+    headers: { Accept: 'application/json' },
+  })
+  // 422 still has a useful body
+  return parseJson(res)
+}
+
 export interface GraphPatch {
   ops: unknown[]
   rationale?: string

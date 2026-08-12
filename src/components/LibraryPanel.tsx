@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DragEvent as ReactDragEvent } from 'react'
 import {
+  registryAdmission,
   registryImplementations,
   registryInspect,
   registrySearch,
   registrySummary,
+  type AdmissionReport,
 } from '../api/client'
 import { firstCompatibleInput, typeKey } from '../model/typesCompat'
 import type {
@@ -59,6 +61,7 @@ export function LibraryPanel({
   const [q, setQ] = useState('')
   const [allHits, setAllHits] = useState<CapabilityHit[]>([])
   const [summary, setSummary] = useState<RegistrySummary | null>(null)
+  const [admission, setAdmission] = useState<AdmissionReport | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [detail, setDetail] = useState<DetailState | null>(null)
@@ -88,12 +91,18 @@ export function LibraryPanel({
     setError('')
     try {
       // Empty query returns full catalog (server token search).
-      const [s, h] = await Promise.all([registrySummary(), registrySearch('')])
+      const [s, h, a] = await Promise.all([
+        registrySummary(),
+        registrySearch(''),
+        registryAdmission().catch(() => null),
+      ])
       if (s.data) setSummary(s.data)
       setAllHits(h.data ?? [])
+      setAdmission(a?.data ?? null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Registry unavailable')
       setAllHits([])
+      setAdmission(null)
     } finally {
       setBusy(false)
     }
@@ -243,8 +252,15 @@ export function LibraryPanel({
             {filteredHits.length !== allHits.length ? ` · showing ${filteredHits.length}` : ''}
           </p>
         )}
+        {admission && (
+          <p className={admission.ok ? 'ok' : 'danger'} title="Lifecycle vs evidence (ADR-0008). Not Gate E.">
+            Admission check: {admission.checked} ·{' '}
+            {admission.ok ? 'no overclaims' : `${admission.overclaims} overclaim(s)`}
+            {admission.underclaims > 0 ? ` · ${admission.underclaims} underclaim` : ''}
+          </p>
+        )}
         <p className="muted lib-hint">
-          Click for details · drag onto canvas to add
+          Click for details · drag onto canvas / edge to add
           {showTyped ? ' · compatible filter on' : ''}
         </p>
 
