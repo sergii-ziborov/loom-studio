@@ -10,8 +10,9 @@ GraphPatch (rule or intent), inspect Forge inventory, and export Rust via the Lo
 
 ![Loom Studio — JSON pilot pipeline](docs/images/studio-pilot.png)
 
-*Design mode: capability library (left), typed WVX canvas, instance inspector with
-multi-impl Run, run trace + output (bottom). Modes: Design · Run · Code · Forge.*
+*Design mode: capability library (left), typed WVX canvas with roomier auto-layout
+and edge port labels, instance inspector with multi-impl Run, run trace + output
+(bottom). Modes: Design · Run · Code · Forge.*
 
 ## Requirements
 
@@ -61,7 +62,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 | **Export (Code)** | Generated Rust sources |
 | **Propose patch** | Relative pilot GraphPatch (safe re-apply) |
 | **Propose intent** | Heuristic / optional LLM → GraphPatch ops only (Accept / Reject) |
-| **Forge** | Inventory → extract → **adapter draft** (`inventory_only`; path on **server** host) |
+| **Forge** | Inventory → AST extract → match → draft → **compile adapters** → **Gate C** pilot (paths on **server** host; never admits) |
 
 The Studio does **not** own semantic truth. Validation, run, registry, export, and
 patches are performed by `loom-server` / `wvx-command-bus`.
@@ -74,7 +75,7 @@ patches are performed by `loom-server` / `wvx-command-bus`.
 - **Drag** a library capability onto the canvas to add a node
 - **Drop on an edge** inserts the capability and rewires when types allow (splice)
 - **Double-click** an edge (or Delete) to remove a binding
-- **Auto-layout** arranges the graph left-to-right from bindings
+- **Auto-layout** left-to-right with wider layer/row gaps so edge labels (`port → port`) stay readable
 - Bottom **splitter** resizes the run-trace / output panel
 
 ### Projections (modes)

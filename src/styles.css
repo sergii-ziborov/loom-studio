@@ -809,17 +809,33 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   stroke-dasharray: 5 4;
   opacity: 0.8;
 }
+.edge-port-label-bg {
+  fill: color-mix(in srgb, var(--bg) 88%, var(--surface-raised));
+  stroke: color-mix(in srgb, var(--border) 70%, transparent);
+  stroke-width: 1;
+  pointer-events: none;
+  opacity: 0.92;
+}
 .edge-port-label {
-  fill: var(--subtle);
-  font-size: 9px;
+  fill: var(--muted);
+  font-size: 10px;
   font-family: ui-monospace, Consolas, monospace;
   pointer-events: none;
-  opacity: 0.85;
+  opacity: 0.95;
+  paint-order: stroke fill;
+  stroke: color-mix(in srgb, var(--bg) 75%, transparent);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
 }
 .edge-group:hover .edge-port-label,
 .edge-group.selected .edge-port-label {
   fill: var(--accent);
   opacity: 1;
+}
+.edge-group:hover .edge-port-label-bg,
+.edge-group.selected .edge-port-label-bg {
+  stroke: color-mix(in srgb, var(--accent) 45%, var(--border));
+  fill: color-mix(in srgb, var(--surface-raised) 85%, var(--accent));
 }
 .edge-ghost {
   fill: none;

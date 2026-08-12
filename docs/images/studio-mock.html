@@ -19,7 +19,7 @@
     --danger: #ff7386;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: #e9eef8; width: 1440px; height: 900px; overflow: hidden; }
+  body { margin: 0; background: var(--bg); color: #e9eef8; width: 1680px; height: 920px; overflow: hidden; }
   .app { height: 100%; display: flex; flex-direction: column; }
   .header, .toolbar {
     display: flex; align-items: center; gap: 10px; padding: 0 14px;
@@ -75,7 +75,7 @@
   .canvas {
     position: relative; background: var(--bg);
     background-image: radial-gradient(circle, #1c2a3d 1px, transparent 1px);
-    background-size: 24px 24px; overflow: hidden;
+    background-size: 24px 24px; overflow: auto; min-width: 0;
   }
   .node {
     position: absolute; width: 200px; border-radius: 14px; background: var(--surface-raised);
@@ -162,48 +162,49 @@
       </div>
     </aside>
     <div class="canvas">
-      <svg class="edges" viewBox="0 0 1100 520" preserveAspectRatio="none">
-        <path class="edge" d="M 230 180 C 290 180, 290 180, 350 180"/>
-        <path class="edge" d="M 550 180 C 610 180, 610 180, 670 180"/>
-        <path class="edge" d="M 870 180 C 930 180, 930 180, 990 180"/>
-        <path class="edge" d="M 1190 180 C 1250 180, 1250 180, 1280 180" style="display:none"/>
-      </svg>
-      <div class="node" style="left:40px;top:120px">
+      <!-- Wider auto-layout spacing (LAYER_DX≈380) so edge labels have air. -->
+      <div class="node" style="left:56px;top:120px">
         <div class="port out"></div>
         <div class="k">io</div><div class="t">input</div>
         <div class="s">io.input.bytes@1</div><div class="i">default</div>
       </div>
-      <div class="node sel" style="left:280px;top:120px">
+      <div class="node sel" style="left:436px;top:120px">
         <div class="port in"></div><div class="port out"></div>
         <div class="k">transform</div><div class="t">parse</div>
         <div class="s">data.json.parse@1</div><div class="i">serde-json.parse-owned@1</div>
       </div>
-      <div class="node" style="left:520px;top:120px">
+      <div class="node" style="left:816px;top:120px">
         <div class="port in"></div><div class="port out"></div>
         <div class="k">transform</div><div class="t">path_set</div>
         <div class="s">data.json.path_set@1</div><div class="i">wvx.reference.path-set@1</div>
       </div>
-      <div class="node" style="left:760px;top:120px">
+      <div class="node" style="left:1196px;top:120px">
         <div class="port in"></div><div class="port out"></div>
         <div class="k">transform</div><div class="t">serialize</div>
         <div class="s">data.json.serialize@1</div><div class="i">serde-json.serialize@1</div>
       </div>
-      <div class="node" style="left:1000px;top:120px">
+      <div class="node" style="left:1576px;top:120px">
         <div class="port in"></div>
         <div class="k">io</div><div class="t">output</div>
         <div class="s">io.output.bytes@1</div><div class="i">default</div>
       </div>
-      <!-- edge lines via absolute svg overlay sized to canvas -->
-      <svg style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none" xmlns="http://www.w3.org/2000/svg">
+      <svg style="position:absolute;left:0;top:0;width:1900px;height:100%;pointer-events:none" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#4a6384"/></marker>
         </defs>
-        <path d="M240,168 C300,168 300,168 280,168" stroke="#4a6384" stroke-width="2.25" fill="none" marker-end="url(#arr)"/>
-        <!-- fix edges properly between node centers -->
-        <path d="M 240 168 C 260 168, 260 168, 280 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
-        <path d="M 480 168 C 500 168, 500 168, 520 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
-        <path d="M 720 168 C 740 168, 740 168, 760 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
-        <path d="M 960 168 C 980 168, 980 168, 1000 168" stroke="#4a6384" stroke-width="2.25" fill="none"/>
+        <!-- NODE_W≈220; ports mid-height ~168 -->
+        <path d="M 276 168 C 340 168, 372 168, 436 168" stroke="#4a6384" stroke-width="2.25" fill="none" marker-end="url(#arr)"/>
+        <rect x="320" y="148" width="72" height="16" rx="4" fill="#0a101a" stroke="#24344b"/>
+        <text x="356" y="159" text-anchor="middle" fill="#8fa0b8" font-size="10" font-family="ui-monospace,Consolas,monospace">bytes → bytes</text>
+        <path d="M 656 168 C 720 168, 752 168, 816 168" stroke="#4a6384" stroke-width="2.25" fill="none" marker-end="url(#arr)"/>
+        <rect x="700" y="148" width="72" height="16" rx="4" fill="#0a101a" stroke="#24344b"/>
+        <text x="736" y="159" text-anchor="middle" fill="#8fa0b8" font-size="10" font-family="ui-monospace,Consolas,monospace">value → value</text>
+        <path d="M 1036 168 C 1100 168, 1132 168, 1196 168" stroke="#4a6384" stroke-width="2.25" fill="none" marker-end="url(#arr)"/>
+        <rect x="1080" y="148" width="72" height="16" rx="4" fill="#0a101a" stroke="#24344b"/>
+        <text x="1116" y="159" text-anchor="middle" fill="#8fa0b8" font-size="10" font-family="ui-monospace,Consolas,monospace">value → value</text>
+        <path d="M 1416 168 C 1480 168, 1512 168, 1576 168" stroke="#4a6384" stroke-width="2.25" fill="none" marker-end="url(#arr)"/>
+        <rect x="1460" y="148" width="72" height="16" rx="4" fill="#0a101a" stroke="#24344b"/>
+        <text x="1496" y="159" text-anchor="middle" fill="#8fa0b8" font-size="10" font-family="ui-monospace,Consolas,monospace">bytes → bytes</text>
       </svg>
     </div>
     <aside class="panel right">

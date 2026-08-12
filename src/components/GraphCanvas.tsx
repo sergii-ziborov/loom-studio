@@ -300,7 +300,7 @@ export function GraphCanvas({
             const fromPt = portAnchor(b.from.instance, b.from.port, 'out')
             const toPt = portAnchor(b.to.instance, b.to.port, 'in')
             if (!fromPt || !toPt) return null
-            const geo = bindingPath(fromPt, toPt)
+            const geo = bindingPath(fromPt, toPt, undefined, 18, i)
             const fromKey = `${b.from.instance}.${b.from.port}`
             const toKey = `${b.to.instance}.${b.to.port}`
             const selected = selection?.type === 'binding'
@@ -320,6 +320,14 @@ export function GraphCanvas({
                   : ran
                     ? 'url(#arrow-run)'
                     : 'url(#arrow)'
+            const labelText = dropTarget
+              ? '⬇ drop to insert'
+              : hasError
+                ? '⚠ type mismatch'
+                : `${b.from.port} → ${b.to.port}`
+            // Approximate label width for backdrop pill (monospace ~6.2px/char).
+            const labelW = Math.max(48, Math.min(160, labelText.length * 6.2 + 14))
+            const labelH = 16
             return (
               <g
                 key={`${fromKey}->${toKey}-${i}`}
@@ -341,17 +349,22 @@ export function GraphCanvas({
               >
                 <path d={geo.d} className="edge-hit" />
                 <path d={geo.d} className="edge-line" markerEnd={marker} />
+                <rect
+                  className="edge-port-label-bg"
+                  x={geo.label.x - labelW / 2}
+                  y={geo.label.y - labelH / 2 - 1}
+                  width={labelW}
+                  height={labelH}
+                  rx={4}
+                  ry={4}
+                />
                 <text
                   className="edge-port-label"
                   x={geo.label.x}
-                  y={geo.label.y - 8}
+                  y={geo.label.y + 3.5}
                   textAnchor="middle"
                 >
-                  {dropTarget
-                    ? '⬇ drop to insert'
-                    : hasError
-                      ? '⚠ type mismatch'
-                      : `${b.from.port} → ${b.to.port}`}
+                  {labelText}
                 </text>
               </g>
             )

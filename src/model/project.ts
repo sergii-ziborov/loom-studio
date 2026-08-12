@@ -109,10 +109,20 @@ export function disconnect(project: Project, from: PortPath, to: PortPath): Proj
   }
 }
 
+/** Horizontal step between layout layers (node width ~228 + generous edge gap). */
+export const LAYOUT_LAYER_DX = 380
+/** Vertical step between rows in the same layer (node min height ~118 + label air). */
+export const LAYOUT_ROW_DY = 210
+export const LAYOUT_ORIGIN_X = 56
+export const LAYOUT_ORIGIN_Y = 72
+
 export function layoutFallback(index: number): UiPosition {
   const col = index % 4
   const row = Math.floor(index / 4)
-  return { x: 48 + col * 260, y: 48 + row * 150 }
+  return {
+    x: LAYOUT_ORIGIN_X + col * LAYOUT_LAYER_DX,
+    y: LAYOUT_ORIGIN_Y + row * LAYOUT_ROW_DY,
+  }
 }
 
 /** Simple left-to-right layered layout from bindings (Kahn). */
@@ -152,10 +162,19 @@ export function autoLayout(project: Project): Project {
     if (!byLayer.has(L)) byLayer.set(L, [])
     byLayer.get(L)!.push(id)
   }
+  // Center rows within each layer around the canvas vertical band so multi-row
+  // stacks don't look crushed against the top.
   const positions = new Map<string, UiPosition>()
   for (const [L, list] of [...byLayer.entries()].sort((a, b) => a[0] - b[0])) {
+    const n = list.length
     list.forEach((id, row) => {
-      positions.set(id, { x: 48 + L * 280, y: 48 + row * 150 })
+      // Slight vertical stagger so parallel edge labels don't sit on one line.
+      const stagger = (row % 2 === 1 ? 18 : 0)
+      positions.set(id, {
+        x: LAYOUT_ORIGIN_X + L * LAYOUT_LAYER_DX,
+        y: LAYOUT_ORIGIN_Y + row * LAYOUT_ROW_DY + stagger,
+      })
+      void n
     })
   }
   return {

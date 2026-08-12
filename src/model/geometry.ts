@@ -47,16 +47,22 @@ export interface EdgePath {
 /**
  * Cubic edge from an output port (right side) to an input port (left side).
  * Shortens the end so the marker sits just outside the target port.
+ *
+ * @param labelLift  pixels above the curve midpoint for the port label
+ * @param labelIndex optional index to stagger parallel-edge labels
  */
 export function bindingPath(
   from: Point,
   to: Point,
   arrowPad = PORT_R + 4,
+  labelLift = 16,
+  labelIndex = 0,
 ): EdgePath {
   const dx = to.x - from.x
   const dy = to.y - from.y
   const dist = Math.hypot(dx, dy) || 1
-  const bend = Math.max(40, Math.min(160, dist * 0.45))
+  // Prefer a roomier bend so labels sit in clear air above the stroke.
+  const bend = Math.max(56, Math.min(200, dist * 0.42))
 
   // Approach target from the left (inputs are on the left edge).
   const end: Point = {
@@ -73,17 +79,23 @@ export function bindingPath(
 
   const midT = 0.5
   const mt = 1 - midT
+  const midX =
+    mt ** 3 * start.x
+    + 3 * mt ** 2 * midT * c1.x
+    + 3 * mt * midT ** 2 * c2.x
+    + midT ** 3 * end.x
+  const midY =
+    mt ** 3 * start.y
+    + 3 * mt ** 2 * midT * c1.y
+    + 3 * mt * midT ** 2 * c2.y
+    + midT ** 3 * end.y
+
+  // Stagger stacked edges so "bytes → bytes" / "value → value" don't collide.
+  const stagger = (labelIndex % 3) * 11
+  const side = labelIndex % 2 === 0 ? -1 : 1
   const label: Point = {
-    x:
-      mt ** 3 * start.x
-      + 3 * mt ** 2 * midT * c1.x
-      + 3 * mt * midT ** 2 * c2.x
-      + midT ** 3 * end.x,
-    y:
-      mt ** 3 * start.y
-      + 3 * mt ** 2 * midT * c1.y
-      + 3 * mt * midT ** 2 * c2.y
-      + midT ** 3 * end.y,
+    x: midX,
+    y: midY - labelLift - stagger + (Math.abs(dy) > 40 ? side * 6 : 0),
   }
 
   return {
