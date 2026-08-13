@@ -267,7 +267,6 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   background: var(--surface-raised); margin-bottom: 8px;
 }
 .library-panel {
-  position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -275,8 +274,12 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .library-panel .panel-body {
   display: flex; flex-direction: column; gap: 0;
   min-height: 0;
-  /* leave room when detail drawer is open */
-  padding-bottom: 8px;
+}
+.lib-back {
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .lib-scope-compact {
   flex-direction: row !important;
@@ -302,16 +305,11 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   width: 100%; text-align: left; border: 1px solid var(--border); border-radius: 10px;
   background: var(--surface-raised); padding: 8px 8px 8px 12px;
   overflow: hidden;
-  position: relative;
   cursor: pointer;
   display: flex; align-items: stretch; gap: 4px;
   box-shadow: inset 4px 0 0 0 color-mix(in srgb, var(--accent) 75%, transparent);
 }
 .cap-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
-.cap-card.selected {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
-}
 .cap-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cap-card-main {
   flex: 1 1 auto; min-width: 0;
@@ -344,44 +342,49 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .cap-drag:hover { color: var(--accent); border-color: var(--accent); }
 .cap-drag:active { cursor: grabbing; }
 
-/* Capability detail drawer — overlays bottom of library, does not crush the list layout */
-.lib-detail {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 6;
-  height: min(52%, 340px);
-  max-height: 55%;
-  border-top: 1px solid var(--border-strong);
-  background: var(--surface);
-  box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.45);
+/* Full-panel capability detail (replaces list — no overlay) */
+.lib-detail-page {
+  gap: 12px !important;
+}
+.lib-detail-hero {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  gap: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
 }
-.lib-detail-head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-  padding: 8px 12px; border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  flex: 0 0 auto;
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-}
-.lib-detail-title {
-  display: flex; flex-direction: column; gap: 2px; min-width: 0;
-}
-.lib-detail-title strong {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.lib-detail-name {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  word-break: break-word;
 }
 .lib-detail-key {
   font-size: 10px;
   color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  max-width: 200px;
+  word-break: break-all;
 }
-.lib-detail-head .btn { padding: 2px 8px; line-height: 1.2; flex-shrink: 0; }
-.lib-detail-body {
-  padding: 10px 12px 12px; overflow: auto; min-height: 0; flex: 1 1 auto; font-size: 12px;
+.lib-detail-actions-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  position: static;
+  padding: 0;
+  background: none;
+}
+.lib-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lib-section-title {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .lib-ports {
   display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
@@ -389,24 +392,22 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .lib-port-label {
   font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em;
 }
-.lib-ports ul, .lib-impls {
+.lib-ports ul {
   margin: 4px 0 0; padding-left: 1.1rem; font-size: 11px;
   list-style: disc;
 }
-.lib-ports li, .lib-impls li { margin: 2px 0; }
-.lib-errors {
-  margin: 8px 0 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.lib-ports li { margin: 2px 0; }
+.lib-errors-wrap {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
 }
-.lib-impls-head {
-  display: flex; flex-direction: column; gap: 2px;
-  margin-top: 10px;
-}
-.lib-impls-sub { font-size: 10px; }
+.lib-impls-sub { font-size: 10px; margin: 0; }
 .lib-impls {
   list-style: none;
-  padding-left: 0 !important;
-  margin: 6px 0 0 !important;
+  padding: 0;
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -415,24 +416,23 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-bottom: 0 !important;
-  padding: 6px 8px;
+  padding: 8px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-raised);
 }
 .lib-impl-id {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
 }
-.lib-impl-id code {
+.lib-impl-id code { font-size: 10px; }
+.lib-impl-meta {
   font-size: 10px;
-}
-.lib-detail-actions {
-  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
-  position: sticky; bottom: 0;
-  padding-top: 8px;
-  background: linear-gradient(transparent, var(--surface) 30%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .canvas-wrap.drop-target.drag-over,
 .canvas-wrap.drop-target:has(:dragging) {

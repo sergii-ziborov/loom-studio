@@ -230,6 +230,118 @@ export function LibraryPanel({
 
   const showTyped = !!portTypeFilter
 
+  // Exclusive views: list OR detail — never overlay (overlay caused the "каша" on click).
+  if (detail) {
+    return (
+      <aside className="panel library-panel" aria-label={`Capability ${detail.hit.id}`}>
+        <div className="panel-head">
+          <button
+            type="button"
+            className="btn lib-back"
+            onClick={() => setDetail(null)}
+            title="Back to capability list"
+          >
+            ← List
+          </button>
+          <span className="panel-head-sub">capability</span>
+        </div>
+        <div className="panel-body lib-detail-page">
+          <div className="lib-detail-hero">
+            <strong className="lib-detail-name">{detail.cap.id}</strong>
+            <span className="muted">
+              v{detail.cap.version} · {detail.cap.kind}
+            </span>
+            <code className="lib-detail-key">{detail.hit.key}</code>
+          </div>
+
+          <div className="lib-detail-actions lib-detail-actions-top">
+            <button type="button" className="btn primary" onClick={() => addCap(detail.cap)}>
+              Add to canvas
+            </button>
+            <button
+              type="button"
+              className="btn"
+              draggable
+              onDragStart={e => startDragCap(e, detail.cap, detail.hit.key)}
+              title="Drag onto the canvas or an edge"
+            >
+              Drag
+            </button>
+          </div>
+
+          <section className="lib-section">
+            <h4 className="lib-section-title">Ports</h4>
+            <div className="lib-ports">
+              <div>
+                <span className="muted lib-port-label">Inputs</span>
+                <ul>
+                  {(detail.cap.inputs ?? []).length === 0 && <li className="muted">—</li>}
+                  {(detail.cap.inputs ?? []).map(p => (
+                    <li key={`in-${p.id}`}>
+                      <code>{p.id}</code>
+                      <span className="muted"> : {portTypeLabel(p.type)}</span>
+                      {p.required === false ? <span className="muted"> (opt)</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <span className="muted lib-port-label">Outputs</span>
+                <ul>
+                  {(detail.cap.outputs ?? []).length === 0 && <li className="muted">—</li>}
+                  {(detail.cap.outputs ?? []).map(p => (
+                    <li key={`out-${p.id}`}>
+                      <code>{p.id}</code>
+                      <span className="muted"> : {portTypeLabel(p.type)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          {(detail.cap.errors?.length ?? 0) > 0 && (
+            <section className="lib-section">
+              <h4 className="lib-section-title">Error codes</h4>
+              <p className="muted lib-errors-wrap" title={detail.cap.errors!.join(', ')}>
+                {detail.cap.errors!.join(', ')}
+              </p>
+            </section>
+          )}
+
+          <section className="lib-section">
+            <h4 className="lib-section-title">
+              Implementations ({detail.impls.length})
+            </h4>
+            <p className="muted lib-impls-sub">Hover a row for notes · lifecycle is not a readiness %</p>
+            <ul className="lib-impls">
+              {detail.impls.length === 0 && (
+                <li className="muted">None yet — draft in Forge, then admit via CLI.</li>
+              )}
+              {detail.impls.map(imp => (
+                <li key={imp.full_id} className="lib-impl-row" title={imp.notes ?? undefined}>
+                  <div className="lib-impl-id" title={imp.full_id}>
+                    <code>{imp.full_id}</code>
+                  </div>
+                  <div className="lib-impl-meta muted">
+                    {imp.package}
+                    {imp.source_kind ? ` · ${imp.source_kind}` : ''}
+                  </div>
+                  <EvidenceChips
+                    status={imp.status}
+                    evidence={imp.evidence}
+                    notes={null}
+                    compact
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </aside>
+    )
+  }
+
   return (
     <aside className="panel library-panel" aria-label="Capability library">
       <div className="panel-head">
@@ -240,7 +352,7 @@ export function LibraryPanel({
         <div className="lib-scope lib-scope-compact" role="note">
           <span>
             <strong>Registry</strong>
-            <span className="muted"> — capabilities, not crates</span>
+            <span className="muted"> — not crates</span>
           </span>
           {onOpenForge && (
             <button type="button" className="btn lib-forge-link" onClick={onOpenForge}>
@@ -286,7 +398,7 @@ export function LibraryPanel({
           </p>
         )}
         <p className="muted lib-hint">
-          Click = details · double-click = add · grip ⋮⋮ = drag
+          Click open · double-click add · ⋮⋮ drag
           {showTyped ? ' · port filter on' : ''}
         </p>
 
@@ -296,15 +408,15 @@ export function LibraryPanel({
 
         <div className="cap-list">
           {filteredHits.map(hit => {
-            const active = detail?.hit.key === hit.key
             const cap = capCache[hit.key]
-            const pin = showTyped && cap && portTypeFilter
-              ? firstCompatibleInput(cap, portTypeFilter)
-              : undefined
+            const pin =
+              showTyped && cap && portTypeFilter
+                ? firstCompatibleInput(cap, portTypeFilter)
+                : undefined
             return (
               <div
                 key={hit.key}
-                className={`cap-card${active ? ' selected' : ''}`}
+                className="cap-card"
                 role="button"
                 tabIndex={0}
                 onClick={() => void openDetail(hit)}
@@ -312,9 +424,7 @@ export function LibraryPanel({
                   e.preventDefault()
                   e.stopPropagation()
                   if (cap) addCap(cap)
-                  else void openDetail(hit).then(() => {
-                    /* detail will open; user can Add */
-                  })
+                  else void openDetail(hit)
                 }}
                 onKeyDown={e => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -325,7 +435,9 @@ export function LibraryPanel({
               >
                 <div className="cap-card-main">
                   <strong title={hit.id}>{hit.id}</strong>
-                  <span title={hit.key}>{hit.kind} · v{hit.version}</span>
+                  <span title={hit.key}>
+                    {hit.kind} · v{hit.version}
+                  </span>
                   <em>
                     {hit.implementation_count} impl(s)
                     {pin ? ` · needs ${pin.id}` : ''}
@@ -356,108 +468,6 @@ export function LibraryPanel({
           </p>
         )}
       </div>
-
-      {detail && (
-        <div className="lib-detail" role="dialog" aria-label={`Capability ${detail.hit.id}`}>
-          <div className="lib-detail-head">
-            <div className="lib-detail-title">
-              <strong title={detail.cap.id}>{detail.cap.id}</strong>
-              <span className="muted">
-                @{detail.cap.version} · {detail.cap.kind}
-              </span>
-              <code className="lib-detail-key">{detail.hit.key}</code>
-            </div>
-            <button type="button" className="btn" onClick={() => setDetail(null)} aria-label="Close">
-              ×
-            </button>
-          </div>
-          <div className="lib-detail-body">
-            <div className="lib-ports">
-              <div>
-                <span className="muted lib-port-label">Inputs</span>
-                <ul>
-                  {(detail.cap.inputs ?? []).length === 0 && <li className="muted">—</li>}
-                  {(detail.cap.inputs ?? []).map(p => (
-                    <li key={`in-${p.id}`}>
-                      <code>{p.id}</code>
-                      <span className="muted"> : {portTypeLabel(p.type)}</span>
-                      {p.required === false ? <span className="muted"> (opt)</span> : null}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <span className="muted lib-port-label">Outputs</span>
-                <ul>
-                  {(detail.cap.outputs ?? []).length === 0 && <li className="muted">—</li>}
-                  {(detail.cap.outputs ?? []).map(p => (
-                    <li key={`out-${p.id}`}>
-                      <code>{p.id}</code>
-                      <span className="muted"> : {portTypeLabel(p.type)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            {(detail.cap.errors?.length ?? 0) > 0 && (
-              <p className="muted lib-errors" title={detail.cap.errors!.join(', ')}>
-                Errors: {detail.cap.errors!.slice(0, 4).join(', ')}
-                {detail.cap.errors!.length > 4 ? '…' : ''}
-              </p>
-            )}
-
-            <div className="lib-impls-head">
-              <span className="muted">Implementations ({detail.impls.length})</span>
-              <span className="muted lib-impls-sub">lifecycle chips · hover for notes</span>
-            </div>
-            <ul className="lib-impls">
-              {detail.impls.length === 0 && (
-                <li className="muted">None yet — draft in Forge, then admit via CLI.</li>
-              )}
-              {detail.impls.map(imp => (
-                <li key={imp.full_id} className="lib-impl-row" title={imp.notes ?? undefined}>
-                  <div className="lib-impl-id">
-                    <code>{imp.full_id}</code>
-                    <span className="muted">
-                      {' '}
-                      · {imp.package}
-                    </span>
-                  </div>
-                  <EvidenceChips
-                    status={imp.status}
-                    evidence={imp.evidence}
-                    notes={null}
-                    compact
-                  />
-                </li>
-              ))}
-            </ul>
-
-            <div className="lib-detail-actions">
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => addCap(detail.cap)}
-              >
-                Add to canvas
-              </button>
-              <button
-                type="button"
-                className="btn"
-                draggable
-                onDragStart={e => startDragCap(e, detail.cap, detail.hit.key)}
-                title="Drag onto the canvas or an edge"
-              >
-                Drag
-              </button>
-              <button type="button" className="btn" onClick={() => setDetail(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </aside>
   )
 }

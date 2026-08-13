@@ -126,9 +126,10 @@ export default function App() {
   const [bottomH, setBottomH] = useState(() => {
     try {
       const n = Number(localStorage.getItem('loom-studio.bottomH'))
-      if (Number.isFinite(n) && n >= 96 && n <= 520) return Math.round(n)
+      // Cap restored height so a dragged-tall panel does not eat the canvas.
+      if (Number.isFinite(n) && n >= 96 && n <= 320) return Math.round(n)
     } catch { /* ignore */ }
-    return 200
+    return 140
   })
   const bottomDrag = useRef<{ startY: number; startH: number } | null>(null)
 
