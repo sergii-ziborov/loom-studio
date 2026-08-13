@@ -557,6 +557,111 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   flex-shrink: 0;
 }
 .lib-hint { margin: 0 0 8px; font-size: 11px; }
+.lib-tabs {
+  display: flex; gap: 4px; margin-bottom: 8px;
+  padding: 3px; border-radius: 10px;
+  background: var(--bg); border: 1px solid var(--border);
+}
+.lib-tab {
+  flex: 1; border: 0; border-radius: 8px; padding: 6px 8px;
+  background: transparent; color: var(--muted); font-size: 11px; font-weight: 600;
+  cursor: pointer;
+}
+.lib-tab:hover { color: var(--text); background: var(--surface-hover); }
+.lib-tab.active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.lib-filters {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-bottom: 8px;
+}
+.lib-filter-row {
+  display: flex; flex-direction: column; gap: 4px;
+}
+.lib-filter-row-inline {
+  flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.lib-filter-label {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--subtle);
+}
+.lib-chip-row {
+  display: flex; flex-wrap: wrap; gap: 4px;
+}
+.lib-chip {
+  display: inline-flex; align-items: center;
+  padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-size: 10px; color: var(--muted); line-height: 1.4;
+  max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lib-chip-kind {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
+}
+.lib-chip-btn {
+  cursor: pointer;
+  font: inherit;
+}
+.lib-chip-btn:hover { border-color: var(--border-strong); color: var(--text); }
+.lib-chip-btn.active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.lib-sort {
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 8px; background: var(--surface-raised);
+  color: var(--text); font-size: 11px;
+}
+.lib-clear-filters { padding: 3px 8px !important; font-size: 11px !important; }
+.lib-family {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-bottom: 8px;
+}
+.lib-family-head {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; text-align: left;
+  border: 0; background: transparent; padding: 2px 2px 4px;
+  color: var(--text); cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 2px;
+}
+.lib-family-head strong {
+  font-size: 11px; letter-spacing: 0.01em; flex: 1; text-align: left;
+}
+.lib-family-head .muted { font-size: 10px; }
+.lib-family-chevron {
+  width: 12px; color: var(--muted); font-size: 10px;
+}
+.lib-card-kind {
+  color: var(--accent); font-weight: 600;
+}
+.lib-card-flow {
+  font-family: ui-monospace, Consolas, monospace !important;
+  color: var(--muted) !important;
+}
+.lib-detail-badges {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 2px;
+}
+.lib-detail-flow {
+  margin: 2px 0 0;
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.lib-status-row {
+  display: flex; flex-wrap: wrap; gap: 4px;
+}
+.lib-inline-btn {
+  display: inline; padding: 2px 6px !important; font-size: 10px !important;
+  vertical-align: baseline;
+}
+.lib-impl-card .lib-impl-card-evidence { margin-top: 4px; }
 .cap-list {
   display: flex; flex-direction: column; gap: 6px;
   flex: 1 1 auto;

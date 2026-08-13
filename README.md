@@ -144,7 +144,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 
 | Area | Behavior |
 | --- | --- |
-| **Library** | Search Loom **Registry**; **click** = lifecycle + evidence; **Add** / **drag** |
+| **Library** | Registry catalog: **family groups**, kind filter, **Capabilities / Implementations** tabs; click = detail + evidence; **Add** / **drag** |
 | **Canvas** | **Semantic** WVX graph — ports, bindings, drop-on-edge (not File/Call nodes) |
 | **Inspector** | Contract, multi-impl picker + **Run** per impl, **Compare all** timings |
 | **Run** | Playground + per-node trace (**Ctrl+Enter**) |
