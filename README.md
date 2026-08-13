@@ -62,7 +62,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 | **Export (Code)** | Generated Rust sources |
 | **Propose patch** | Relative pilot GraphPatch (safe re-apply) |
 | **Propose intent** | Heuristic / optional LLM → GraphPatch ops only (Accept / Reject) |
-| **Forge** | Inventory → AST extract → match → draft → **compile adapters** → **Gate C** pilot (paths on **server** host; never admits) |
+| **Forge** | Thin **semantic ingestion** (ADR-0012): match/draft toward Registry; local inventory/AST is bootstrap until Weavatrix facts; compile adapters = Loom semantic pack, not Realforge; **Gate C** pilot (never admits) |
 
 The Studio does **not** own semantic truth. Validation, run, registry, export, and
 patches are performed by `loom-server` / `wvx-command-bus`.

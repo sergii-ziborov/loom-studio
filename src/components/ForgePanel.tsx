@@ -318,9 +318,10 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
         <div className="forge-intro">
           <strong>Forge</strong>
           <span className="muted">
-            Inventory → AST extract → match → draft → <strong>compile</strong> (FORGE-008) →{' '}
-            <strong>Gate C</strong> pilot metrics. Paths are on the <em>loom-server host</em>.
-            Never admits; evidence stays absent.
+            Thin <strong>semantic ingestion</strong> (not a code graph): match → Registry drafts.
+            Local inventory/AST is bootstrap until Weavatrix feeds facts. Compile = semantic
+            adapter pack; broad packaging is Realforge. Paths on <em>loom-server host</em>.
+            Never admits.
           </span>
         </div>
         <label className="forge-path">
