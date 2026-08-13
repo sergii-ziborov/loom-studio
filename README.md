@@ -7,6 +7,20 @@ GraphPatch, run thin Forge ingestion, and export Rust via the Loom HTTP API.
 > **Status:** public **v0.1 pilot UI** for the JSON pipeline vertical slice.  
 > Studio is a shell only — semantic truth lives in `loom-server` / `wvx-command-bus`.
 
+## Transport (hard rule)
+
+Studio uses **HTTP → `loom-server` only**. It does **not** speak MCP, does **not**
+embed Weavatrix, and does **not** depend on `wvx-mcp`.
+
+| Path | Used by |
+| --- | --- |
+| HTTP `loom-server` | **This UI** |
+| CLI `wvx` | Humans / scripts |
+| MCP `wvx-mcp` / Weavatrix MCP | **Coding agents only** (optional; never product wiring) |
+
+Loom library crates are consumed by Realforge/Cortex via **Cargo path deps** —
+see Loom [crate-surface](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/crate-surface.md).
+
 ## Not a code graph product
 
 The canvas is a **WVX semantic graph** (Capability · Instance · Binding), **not** a
@@ -14,9 +28,9 @@ Weavatrix code graph (File · Function · Call · Import).
 
 | Product | Role |
 | --- | --- |
-| **[Weavatrix](https://github.com/sergii-ziborov/weavatrix)** | Code intelligence — *what exists in source* |
+| **[Weavatrix](https://github.com/sergii-ziborov/weavatrix)** | Code intelligence — *what exists in source* (agent MCP is separate) |
 | **[Weavatrix Loom](https://github.com/sergii-ziborov/weavatrix-loom)** | Semantic composition — *meaning / proof / compose → Rust* |
-| **Loom Studio** (this) | UI over Loom |
+| **Loom Studio** (this) | UI over Loom (**HTTP only**) |
 | **Realforge** | Artifact construction (scaffold / package / deploy) |
 | **[FerroSift](https://github.com/sergii-ziborov/ferrosift)** | Transform recipes/ops → optional Loom Implementations |
 | **[Cortex Loom](https://github.com/sergii-ziborov/cortex-loom)** | Agent workflow / token economy |

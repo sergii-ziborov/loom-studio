@@ -319,9 +319,10 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
           <strong>Forge</strong>
           <span className="muted">
             Thin <strong>semantic ingestion</strong> (not a code graph): match → Registry drafts.
-            Local inventory/AST is bootstrap until Weavatrix feeds facts. Compile = semantic
-            adapter pack; broad packaging is Realforge. Paths on <em>loom-server host</em>.
-            Never admits.
+            Inventory walks <strong>all Cargo workspace members</strong> under the path (path
+            access, not MCP). Local AST extract is bootstrap until Weavatrix facts feed Forge.
+            Compile = semantic adapter pack; broad packaging is Realforge. Paths on the{' '}
+            <em>loom-server host</em>. Never admits. Studio stays on HTTP only.
           </span>
         </div>
         <label className="forge-path">
