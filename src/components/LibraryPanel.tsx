@@ -176,20 +176,34 @@ export function LibraryPanel({
   }, [allHits, tokens, capCache, portTypeFilter])
 
   const openDetail = async (hit: CapabilityHit) => {
+    // Toggle close if the same card is clicked again.
+    if (detail?.hit.key === hit.key) {
+      setDetail(null)
+      setError('')
+      return
+    }
     setDetailBusy(true)
     setError('')
     try {
       let cap = capCache[hit.key]
       if (!cap) {
         const res = await registryInspect(hit.key)
-        if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'inspect failed')
-        cap = res.data as Capability
+        if (!res.ok || !res.data) {
+          throw new Error(res.diagnostics?.join('; ') || `inspect failed for ${hit.key}`)
+        }
+        // API returns the capability document under `data`.
+        const doc = res.data as Capability
+        if (!doc.id || !Array.isArray(doc.inputs) || !Array.isArray(doc.outputs)) {
+          throw new Error(`unexpected capability payload for ${hit.key}`)
+        }
+        cap = doc
         setCapCache(prev => ({ ...prev, [hit.key]: cap! }))
       }
       let impls: ImplementationHit[] = []
       try {
         const ir = await registryImplementations(hit.key)
-        impls = ir.data ?? []
+        const raw = ir.data
+        impls = Array.isArray(raw) ? raw : []
       } catch {
         impls = []
       }
@@ -207,15 +221,10 @@ export function LibraryPanel({
     setDetail(null)
   }
 
-  const onDragStart = (e: ReactDragEvent, hit: CapabilityHit) => {
-    const cap = capCache[hit.key]
-    if (!cap) {
-      e.preventDefault()
-      void openDetail(hit)
-      return
-    }
+  const startDragCap = (e: ReactDragEvent, cap: Capability, key: string) => {
+    e.stopPropagation()
     e.dataTransfer.setData(WVX_CAP_MIME, JSON.stringify(cap))
-    e.dataTransfer.setData('text/plain', hit.key)
+    e.dataTransfer.setData('text/plain', key)
     e.dataTransfer.effectAllowed = 'copy'
   }
 
@@ -228,15 +237,14 @@ export function LibraryPanel({
         <span className="panel-head-sub">capabilities</span>
       </div>
       <div className="panel-body">
-        <div className="lib-scope" role="note">
-          <strong>Capability Registry</strong>
-          <span className="muted">
-            Semantic catalog — not Cargo crates. To ingest a package or workspace, use{' '}
-            <strong>Forge</strong>.
+        <div className="lib-scope lib-scope-compact" role="note">
+          <span>
+            <strong>Registry</strong>
+            <span className="muted"> — capabilities, not crates</span>
           </span>
           {onOpenForge && (
             <button type="button" className="btn lib-forge-link" onClick={onOpenForge}>
-              Open Forge →
+              Forge
             </button>
           )}
         </div>
@@ -259,7 +267,7 @@ export function LibraryPanel({
         <input
           className="search"
           type="search"
-          placeholder="Search capabilities: json, bytes, parse, io…"
+          placeholder="Search: json, parse, bytes…"
           value={q}
           onChange={e => setQ(e.target.value)}
           autoComplete="off"
@@ -268,23 +276,18 @@ export function LibraryPanel({
         />
         {summary && (
           <p className="muted lib-stats">
-            {summary.capabilities} capabilities · {summary.implementations} implementations
-            {filteredHits.length !== allHits.length ? ` · showing ${filteredHits.length}` : ''}
-          </p>
-        )}
-        {admission && (
-          <p
-            className={admission.ok ? 'ok' : 'danger'}
-            title="Lifecycle label vs multi-fact evidence (ADR-0008). Not production Gate E."
-          >
-            Evidence check: {admission.checked} ·{' '}
-            {admission.ok ? 'no overclaims' : `${admission.overclaims} overclaim(s)`}
-            {admission.underclaims > 0 ? ` · ${admission.underclaims} underclaim` : ''}
+            {summary.capabilities} caps · {summary.implementations} impls
+            {filteredHits.length !== allHits.length ? ` · ${filteredHits.length} shown` : ''}
+            {admission
+              ? admission.ok
+                ? ' · evidence ok'
+                : ` · ${admission.overclaims} overclaim`
+              : ''}
           </p>
         )}
         <p className="muted lib-hint">
-          Click for contract + impls · drag to canvas or onto an edge
-          {showTyped ? ' · filtered by port type' : ''}
+          Click = details · double-click = add · grip ⋮⋮ = drag
+          {showTyped ? ' · port filter on' : ''}
         </p>
 
         {busy && <p className="muted">Loading…</p>}
@@ -304,9 +307,15 @@ export function LibraryPanel({
                 className={`cap-card${active ? ' selected' : ''}`}
                 role="button"
                 tabIndex={0}
-                draggable={!!cap}
-                onDragStart={e => onDragStart(e, hit)}
                 onClick={() => void openDetail(hit)}
+                onDoubleClick={e => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (cap) addCap(cap)
+                  else void openDetail(hit).then(() => {
+                    /* detail will open; user can Add */
+                  })
+                }}
                 onKeyDown={e => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
@@ -314,13 +323,28 @@ export function LibraryPanel({
                   }
                 }}
               >
-                <strong>{hit.id}</strong>
-                <span>{hit.key} · {hit.kind}</span>
-                <em>
-                  {hit.implementation_count} impl(s)
-                  {pin ? ` · in ${pin.id}:${typeKey(pin.type)}` : ''}
-                  {!cap ? ' · …' : ''}
-                </em>
+                <div className="cap-card-main">
+                  <strong title={hit.id}>{hit.id}</strong>
+                  <span title={hit.key}>{hit.kind} · v{hit.version}</span>
+                  <em>
+                    {hit.implementation_count} impl(s)
+                    {pin ? ` · needs ${pin.id}` : ''}
+                    {!cap ? ' · …' : ''}
+                  </em>
+                </div>
+                {cap && (
+                  <button
+                    type="button"
+                    className="cap-drag"
+                    draggable
+                    title="Drag onto canvas or edge"
+                    aria-label={`Drag ${hit.id}`}
+                    onClick={e => e.stopPropagation()}
+                    onDragStart={e => startDragCap(e, cap, hit.key)}
+                  >
+                    ⋮⋮
+                  </button>
+                )}
               </div>
             )
           })}
@@ -336,25 +360,24 @@ export function LibraryPanel({
       {detail && (
         <div className="lib-detail" role="dialog" aria-label={`Capability ${detail.hit.id}`}>
           <div className="lib-detail-head">
-            <div>
-              <strong>{detail.cap.id}</strong>
-              <span className="muted"> @{detail.cap.version} · {detail.cap.kind}</span>
+            <div className="lib-detail-title">
+              <strong title={detail.cap.id}>{detail.cap.id}</strong>
+              <span className="muted">
+                @{detail.cap.version} · {detail.cap.kind}
+              </span>
+              <code className="lib-detail-key">{detail.hit.key}</code>
             </div>
             <button type="button" className="btn" onClick={() => setDetail(null)} aria-label="Close">
               ×
             </button>
           </div>
           <div className="lib-detail-body">
-            <p className="muted" style={{ margin: '0 0 8px' }}>
-              <code>{detail.hit.key}</code>
-            </p>
-
             <div className="lib-ports">
               <div>
-                <span className="muted">Inputs</span>
+                <span className="muted lib-port-label">Inputs</span>
                 <ul>
-                  {detail.cap.inputs.length === 0 && <li className="muted">—</li>}
-                  {detail.cap.inputs.map(p => (
+                  {(detail.cap.inputs ?? []).length === 0 && <li className="muted">—</li>}
+                  {(detail.cap.inputs ?? []).map(p => (
                     <li key={`in-${p.id}`}>
                       <code>{p.id}</code>
                       <span className="muted"> : {portTypeLabel(p.type)}</span>
@@ -364,10 +387,10 @@ export function LibraryPanel({
                 </ul>
               </div>
               <div>
-                <span className="muted">Outputs</span>
+                <span className="muted lib-port-label">Outputs</span>
                 <ul>
-                  {detail.cap.outputs.length === 0 && <li className="muted">—</li>}
-                  {detail.cap.outputs.map(p => (
+                  {(detail.cap.outputs ?? []).length === 0 && <li className="muted">—</li>}
+                  {(detail.cap.outputs ?? []).map(p => (
                     <li key={`out-${p.id}`}>
                       <code>{p.id}</code>
                       <span className="muted"> : {portTypeLabel(p.type)}</span>
@@ -377,35 +400,35 @@ export function LibraryPanel({
               </div>
             </div>
 
-            {detail.cap.errors && detail.cap.errors.length > 0 && (
-              <p className="muted" style={{ marginTop: 8 }}>
-                Errors: {detail.cap.errors.join(', ')}
+            {(detail.cap.errors?.length ?? 0) > 0 && (
+              <p className="muted lib-errors" title={detail.cap.errors!.join(', ')}>
+                Errors: {detail.cap.errors!.slice(0, 4).join(', ')}
+                {detail.cap.errors!.length > 4 ? '…' : ''}
               </p>
             )}
 
-            <span className="muted" style={{ display: 'block', marginTop: 10 }}>
-              Implementations
-              <span className="muted" style={{ fontWeight: 400 }}>
-                {' '}
-                · swappable backends · lifecycle + evidence (no readiness %)
-              </span>
-            </span>
+            <div className="lib-impls-head">
+              <span className="muted">Implementations ({detail.impls.length})</span>
+              <span className="muted lib-impls-sub">lifecycle chips · hover for notes</span>
+            </div>
             <ul className="lib-impls">
               {detail.impls.length === 0 && (
-                <li className="muted">
-                  None in registry yet — draft from a crate in Forge, then admit via CLI/policy.
-                </li>
+                <li className="muted">None yet — draft in Forge, then admit via CLI.</li>
               )}
               {detail.impls.map(imp => (
-                <li key={imp.full_id} className="lib-impl-row">
-                  <div>
+                <li key={imp.full_id} className="lib-impl-row" title={imp.notes ?? undefined}>
+                  <div className="lib-impl-id">
                     <code>{imp.full_id}</code>
-                    <span className="muted"> · {imp.source_kind} · {imp.package}</span>
+                    <span className="muted">
+                      {' '}
+                      · {imp.package}
+                    </span>
                   </div>
                   <EvidenceChips
                     status={imp.status}
                     evidence={imp.evidence}
-                    notes={imp.notes}
+                    notes={null}
+                    compact
                   />
                 </li>
               ))}
@@ -423,14 +446,13 @@ export function LibraryPanel({
                 type="button"
                 className="btn"
                 draggable
-                onDragStart={e => {
-                  e.dataTransfer.setData(WVX_CAP_MIME, JSON.stringify(detail.cap))
-                  e.dataTransfer.setData('text/plain', detail.hit.key)
-                  e.dataTransfer.effectAllowed = 'copy'
-                }}
-                title="Drag onto the canvas"
+                onDragStart={e => startDragCap(e, detail.cap, detail.hit.key)}
+                title="Drag onto the canvas or an edge"
               >
-                Drag to place
+                Drag
+              </button>
+              <button type="button" className="btn" onClick={() => setDetail(null)}>
+                Close
               </button>
             </div>
           </div>
