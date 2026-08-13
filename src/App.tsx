@@ -16,6 +16,7 @@ import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
 import { LibraryPanel } from './components/LibraryPanel'
 import pilotFixture from './fixtures/pilot-json-pipeline.wvx.json'
+import pilotTextFixture from './fixtures/pilot-text-pipeline.wvx.json'
 import {
   buildCompareReport,
   extractNodeError,
@@ -530,15 +531,16 @@ export default function App() {
     setStatus(`Saved ${new Date(meta.savedAt).toLocaleTimeString()}`)
   }
 
-  const doLoadPilot = () => {
+  const doLoadPilot = (which: 'json' | 'text' = 'json') => {
     if (dirty && !window.confirm('Discard unsaved changes and load pilot fixture?')) return
-    setProject(ensurePositions(pilotFixture as Project))
+    const fixture = which === 'text' ? pilotTextFixture : pilotFixture
+    setProject(ensurePositions(fixture as Project))
     setDirty(true)
     setRunResult(null)
     setValidation(null)
     setCodeText('')
     setPendingPatch(null)
-    setStatus('Loaded pilot fixture')
+    setStatus(which === 'text' ? 'Loaded text pilot (data.text.*)' : 'Loaded JSON pilot fixture')
   }
 
   const doClearSave = () => {
@@ -814,10 +816,19 @@ export default function App() {
           type="button"
           className="btn"
           disabled={busy}
-          onClick={doLoadPilot}
-          title="Reset canvas to the JSON pilot fixture"
+          onClick={() => doLoadPilot('json')}
+          title="Reset canvas to the JSON pilot fixture (data.json.*)"
         >
-          Load pilot
+          Load JSON pilot
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={() => doLoadPilot('text')}
+          title="Load second family pilot: uppercase → lowercase (data.text.*)"
+        >
+          Load text pilot
         </button>
         <button type="button" className="btn primary" disabled={busy} onClick={doSave} title="Save to browser local storage (Ctrl+S)">
           Save
