@@ -10,6 +10,7 @@ import {
   validateProject,
   type GraphPatch,
 } from './api/client'
+import { AboutModal, STUDIO_CHANNEL, STUDIO_VERSION } from './components/AboutModal'
 import { ForgePanel } from './components/ForgePanel'
 import { GraphCanvas } from './components/GraphCanvas'
 import { Inspector } from './components/Inspector'
@@ -67,10 +68,10 @@ import type {
 type StudioMode = 'design' | 'run' | 'code' | 'forge'
 
 const MODE_META: Record<StudioMode, { label: string; hint: string; kbd: string }> = {
-  design: { label: 'Design', hint: 'Structure · bind · drop-on-edge', kbd: '1' },
-  run: { label: 'Run', hint: 'Playground · trace · compare', kbd: '2' },
-  code: { label: 'Code', hint: 'Exported Rust projection', kbd: '3' },
-  forge: { label: 'Forge', hint: 'Semantic ingestion · match · draft', kbd: '4' },
+  design: { label: 'Design', hint: 'Capability graph · bind · Library drag', kbd: '1' },
+  run: { label: 'Run', hint: 'Playground · multi-impl · trace', kbd: '2' },
+  code: { label: 'Code', hint: 'Semantic export → ordinary Rust', kbd: '3' },
+  forge: { label: 'Forge', hint: 'Add package/workspace → draft impls', kbd: '4' },
 }
 
 const MODE_ORDER: StudioMode[] = ['design', 'run', 'code', 'forge']
@@ -118,6 +119,8 @@ export default function App() {
   const [intentText, setIntentText] = useState('install the pilot json pipeline')
   const [saveMeta, setSaveMeta] = useState<SaveMeta | null>(() => loadMeta())
   const [dirty, setDirty] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const [protocolVersion, setProtocolVersion] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   /** Height of bottom diagnostics / run-trace panel (px), user-resizable. */
   const [bottomH, setBottomH] = useState(() => {
@@ -184,6 +187,17 @@ export default function App() {
     const tick = async () => {
       const ok = await health()
       if (alive) setServerOk(ok)
+      if (ok && alive) {
+        try {
+          const res = await fetch('/api/v1/protocol', { cache: 'no-store' })
+          if (res.ok) {
+            const body = (await res.json()) as { protocol_version?: string }
+            if (body.protocol_version) setProtocolVersion(body.protocol_version)
+          }
+        } catch {
+          /* ignore */
+        }
+      }
     }
     void tick()
     const id = window.setInterval(tick, 4000)
@@ -192,6 +206,22 @@ export default function App() {
       window.clearInterval(id)
     }
   }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const t = e.target as HTMLElement | null
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+        e.preventDefault()
+        setAboutOpen(true)
+      }
+      if (e.key === 'Escape' && aboutOpen) {
+        setAboutOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [aboutOpen])
 
   const doRun = useCallback(async (projectOverride?: Project) => {
     const graph = projectOverride ?? project
@@ -646,38 +676,62 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
-        <div className="brand">LX</div>
+        <div className="brand" title="Loom Studio">LX</div>
         <div className="brand-text">
           <strong>Loom Studio</strong>
           <span>{project.name}</span>
         </div>
-        <span className={`chip ${serverOk ? 'ok' : serverOk === false ? 'bad' : 'warn'}`}>
+        <span className="chip warn" title={`Studio ${STUDIO_VERSION}`}>
+          {STUDIO_CHANNEL}
+        </span>
+        <span
+          className={`chip ${serverOk ? 'ok' : serverOk === false ? 'bad' : 'warn'}`}
+          title={protocolVersion ? `protocol ${protocolVersion}` : 'loom-server HTTP API'}
+        >
           {serverOk === null ? 'server…' : serverOk ? 'loom-server' : 'offline'}
         </span>
-        <span className="chip">{project.instances.length} nodes</span>
+        <span className="chip" title="WVX instances on the canvas">
+          {project.instances.length} nodes
+        </span>
         <span className={`chip${dirty ? ' warn' : ' ok'}`}>{dirty ? 'unsaved' : 'saved'}</span>
         {allDiagnostics.some(d => d.severity === 'error') && (
           <span className="chip bad">{allDiagnostics.filter(d => d.severity === 'error').length} errors</span>
         )}
         <div className="spacer" />
-        <span className="muted" style={{ fontSize: 12 }}>
+        <span className="muted status-line" title="Status">
           {status}
           {saveMeta && !dirty ? ` · ${new Date(saveMeta.savedAt).toLocaleTimeString()}` : ''}
         </span>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => setAboutOpen(true)}
+          title="About Loom Studio (?)"
+        >
+          About
+        </button>
       </header>
 
       {serverOk === false && (
         <div className="offline-banner" role="alert">
           <strong>loom-server unreachable</strong>
           <span>
-            Start API (alpha):
+            Start API (beta):
             {' '}
             <code>cd weavatrix-loom ; powershell -File ./scripts/dev-server.ps1</code>
             {' '}
-            then reload — Studio uses HTTP only (token auto-bootstrap).
+            then reload. Studio is HTTP-only (session token auto-bootstrap). Library needs the
+            Registry; Forge needs host paths.
           </span>
         </div>
       )}
+
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        serverOk={serverOk}
+        protocolVersion={protocolVersion}
+      />
 
       {pendingPatch && (
         <div className="ghost-banner" role="status">
@@ -715,19 +769,37 @@ export default function App() {
             </button>
           ))}
         </div>
-        <span className="mode-hint muted" title="Keyboard 1–4 switches projection">
+        <span className="mode-hint muted" title="Keys 1–4 switch mode · ? opens About">
           {MODE_META[mode].hint}
         </span>
-        <button type="button" className="btn" disabled={busy} onClick={doLoadPilot}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={doLoadPilot}
+          title="Reset canvas to the JSON pilot fixture"
+        >
           Load pilot
         </button>
-        <button type="button" className="btn primary" disabled={busy} onClick={doSave} title="Ctrl+S">
+        <button type="button" className="btn primary" disabled={busy} onClick={doSave} title="Save to browser local storage (Ctrl+S)">
           Save
         </button>
-        <button type="button" className="btn" disabled={busy} onClick={() => downloadProjectFile(project)}>
-          Download .wvx.json
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={() => downloadProjectFile(project)}
+          title="Download project as .wvx.json"
+        >
+          Download
         </button>
-        <button type="button" className="btn" disabled={busy} onClick={() => fileInputRef.current?.click()}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={() => fileInputRef.current?.click()}
+          title="Import a .wvx.json project file"
+        >
           Open…
         </button>
         <input
@@ -744,22 +816,46 @@ export default function App() {
         <button type="button" className="btn" disabled={busy} onClick={doClearSave}>
           Clear local
         </button>
-        <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doValidate()}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !serverOk}
+          onClick={() => void doValidate()}
+          title="Structural + type validation via loom-server"
+        >
           Validate
         </button>
-        <button type="button" className="btn primary" disabled={busy || !serverOk} onClick={() => void doRun()} title="Ctrl+Enter">
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || !serverOk}
+          onClick={() => void doRun()}
+          title="Run playground (Ctrl+Enter)"
+        >
           Run
         </button>
-        <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !serverOk}
+          onClick={() => void doExport()}
+          title="Semantic compile to ordinary Rust (Code mode)"
+        >
           Export Rust
         </button>
-        <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doProposePatch()}>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !serverOk}
+          onClick={() => void doProposePatch()}
+          title="Relative GraphPatch vs pilot recipe (review before Accept)"
+        >
           Propose patch
         </button>
-        <label className="muted intent-field" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
+        <label className="muted intent-field" title="Natural language → GraphPatch ops only (never evidence)">
           intent
           <input
-            style={{ width: 220, border: '1px solid var(--border)', borderRadius: 8, padding: '5px 8px', background: 'var(--surface-raised)' }}
+            className="intent-input"
             value={intentText}
             onChange={e => setIntentText(e.target.value)}
             onKeyDown={e => {
@@ -774,13 +870,14 @@ export default function App() {
           className="btn primary"
           disabled={busy || !serverOk}
           onClick={() => void doProposeIntent()}
-          title="Heuristic offline; LLM if loom-server has XAI_API_KEY"
+          title="Heuristic offline; optional LLM if loom-server has XAI_API_KEY. Ops only — not admit."
         >
           Propose intent
         </button>
         <button
           type="button"
           className="btn"
+          title="Spread nodes for readability (semantic graph layout)"
           onClick={() => {
             setProjectTracked(p => autoLayout(p))
             setStatus('Auto-layout applied')
@@ -810,12 +907,18 @@ export default function App() {
         {mode === 'code' ? (
           <div className="code-panel">
             <div className="code-toolbar">
-              <span className="muted">Generated Rust (from export). Mapping: WVX node → adapter → call.</span>
+              <span className="muted">
+                Semantic export (ordinary Rust). Mapping: WVX instance → adapter → call. Not a crate
+                browser.
+              </span>
               <button type="button" className="btn" disabled={busy || !serverOk} onClick={() => void doExport()}>
                 Refresh export
               </button>
             </div>
-            <pre>{codeText || '// Click “Export Rust” or “Refresh export” to load generated_pipeline.rs'}</pre>
+            <pre>
+              {codeText ||
+                '// Click “Export Rust” or “Refresh export” to load generated pipeline sources.'}
+            </pre>
           </div>
         ) : mode === 'forge' ? (
           <ForgePanel serverOk={serverOk} onStatus={setStatus} />
@@ -829,6 +932,10 @@ export default function App() {
               onClearPortFilter={() => {
                 setConnectFrom(null)
                 setStatus('Port filter cleared')
+              }}
+              onOpenForge={() => {
+                setMode('forge')
+                setStatus('Forge — add a package or workspace path on the loom-server host')
               }}
             />
             <GraphCanvas

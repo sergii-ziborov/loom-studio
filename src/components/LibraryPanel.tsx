@@ -27,6 +27,8 @@ interface Props {
   portTypeFilter?: string | null
   portFilterLabel?: string | null
   onClearPortFilter?: () => void
+  /** Switch to Forge to ingest a Cargo path (packages are not Library rows). */
+  onOpenForge?: () => void
 }
 
 type DetailState = {
@@ -57,6 +59,7 @@ export function LibraryPanel({
   portTypeFilter = null,
   portFilterLabel = null,
   onClearPortFilter,
+  onOpenForge,
 }: Props) {
   const [q, setQ] = useState('')
   const [allHits, setAllHits] = useState<CapabilityHit[]>([])
@@ -83,7 +86,7 @@ export function LibraryPanel({
     if (serverOk !== true) {
       setAllHits([])
       setError(serverOk === false
-        ? 'loom-server offline — start: cargo run -p loom-server'
+        ? 'loom-server offline — start: powershell -File ./scripts/dev-server.ps1 (weavatrix-loom)'
         : 'Waiting for loom-server…')
       return
     }
@@ -220,8 +223,24 @@ export function LibraryPanel({
 
   return (
     <aside className="panel library-panel" aria-label="Capability library">
-      <div className="panel-head">Library</div>
+      <div className="panel-head">
+        <span>Library</span>
+        <span className="panel-head-sub">capabilities</span>
+      </div>
       <div className="panel-body">
+        <div className="lib-scope" role="note">
+          <strong>Capability Registry</strong>
+          <span className="muted">
+            Semantic catalog — not Cargo crates. To ingest a package or workspace, use{' '}
+            <strong>Forge</strong>.
+          </span>
+          {onOpenForge && (
+            <button type="button" className="btn lib-forge-link" onClick={onOpenForge}>
+              Open Forge →
+            </button>
+          )}
+        </div>
+
         {showTyped && (
           <div className="port-filter-banner" role="status">
             <strong>From port</strong>
@@ -240,28 +259,32 @@ export function LibraryPanel({
         <input
           className="search"
           type="search"
-          placeholder="Search: json, bytes, parse, io…"
+          placeholder="Search capabilities: json, bytes, parse, io…"
           value={q}
           onChange={e => setQ(e.target.value)}
           autoComplete="off"
           spellCheck={false}
+          title="Filters Registry capabilities by id, key, kind, and port types"
         />
         {summary && (
-          <p className="muted">
-            Registry: {summary.capabilities} caps · {summary.implementations} impls
+          <p className="muted lib-stats">
+            {summary.capabilities} capabilities · {summary.implementations} implementations
             {filteredHits.length !== allHits.length ? ` · showing ${filteredHits.length}` : ''}
           </p>
         )}
         {admission && (
-          <p className={admission.ok ? 'ok' : 'danger'} title="Lifecycle vs evidence (ADR-0008). Not Gate E.">
-            Admission check: {admission.checked} ·{' '}
+          <p
+            className={admission.ok ? 'ok' : 'danger'}
+            title="Lifecycle label vs multi-fact evidence (ADR-0008). Not production Gate E."
+          >
+            Evidence check: {admission.checked} ·{' '}
             {admission.ok ? 'no overclaims' : `${admission.overclaims} overclaim(s)`}
             {admission.underclaims > 0 ? ` · ${admission.underclaims} underclaim` : ''}
           </p>
         )}
         <p className="muted lib-hint">
-          Click for details · drag onto canvas / edge to add
-          {showTyped ? ' · compatible filter on' : ''}
+          Click for contract + impls · drag to canvas or onto an edge
+          {showTyped ? ' · filtered by port type' : ''}
         </p>
 
         {busy && <p className="muted">Loading…</p>}
@@ -364,11 +387,15 @@ export function LibraryPanel({
               Implementations
               <span className="muted" style={{ fontWeight: 400 }}>
                 {' '}
-                · lifecycle + evidence (no readiness %)
+                · swappable backends · lifecycle + evidence (no readiness %)
               </span>
             </span>
             <ul className="lib-impls">
-              {detail.impls.length === 0 && <li className="muted">None listed in registry</li>}
+              {detail.impls.length === 0 && (
+                <li className="muted">
+                  None in registry yet — draft from a crate in Forge, then admit via CLI/policy.
+                </li>
+              )}
               {detail.impls.map(imp => (
                 <li key={imp.full_id} className="lib-impl-row">
                   <div>

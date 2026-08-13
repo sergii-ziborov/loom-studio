@@ -174,8 +174,93 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .panel-head {
   padding: 10px 12px; border-bottom: 1px solid var(--border);
   font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+  display: flex; align-items: baseline; gap: 8px; justify-content: space-between;
+}
+.panel-head-sub {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: none; color: var(--subtle);
 }
 .panel-body { padding: 10px 12px; overflow: auto; min-height: 0; flex: 1; }
+
+.lib-scope {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px; margin-bottom: 10px; border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-raised));
+  font-size: 11px; line-height: 1.4;
+}
+.lib-scope strong { color: var(--accent); font-size: 11px; letter-spacing: 0.02em; }
+.lib-forge-link { align-self: flex-start; margin-top: 2px; padding: 4px 10px; font-size: 11px; }
+.lib-stats { margin: 0 0 4px; }
+.status-line { font-size: 12px; max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intent-field {
+  display: flex; gap: 6px; align-items: center; font-size: 12px;
+}
+.intent-input {
+  width: 220px; border: 1px solid var(--border); border-radius: 8px;
+  padding: 5px 8px; background: var(--surface-raised);
+}
+
+/* About modal */
+.about-backdrop {
+  position: fixed; inset: 0; z-index: 80;
+  background: rgba(4, 8, 14, 0.72);
+  display: grid; place-items: center;
+  padding: 24px; backdrop-filter: blur(4px);
+}
+.about-modal {
+  width: min(640px, 100%);
+  max-height: min(88vh, 900px);
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.about-head {
+  display: flex; gap: 12px; justify-content: space-between; align-items: flex-start;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.about-kicker {
+  margin: 0 0 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--accent);
+}
+.about-head h2 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+.about-lead { margin: 8px 0 0; font-size: 13px; line-height: 1.45; max-width: 46ch; }
+.about-body {
+  padding: 14px 18px 8px; overflow: auto; display: flex; flex-direction: column; gap: 16px;
+}
+.about-body h3 {
+  margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.about-p { margin: 0; font-size: 12px; line-height: 1.5; }
+.about-list {
+  margin: 0; padding-left: 1.15rem; font-size: 12px; line-height: 1.5; color: var(--text);
+}
+.about-list li { margin-bottom: 6px; }
+.about-list strong { color: var(--accent); }
+.about-dl { margin: 0; display: grid; gap: 6px; }
+.about-row {
+  display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: baseline;
+  font-size: 12px;
+}
+.about-row dt { margin: 0; color: var(--muted); font-size: 11px; }
+.about-row dd { margin: 0; }
+.about-flow {
+  margin: 8px 0 0; padding: 10px 12px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--border);
+  font: 11px/1.45 ui-monospace, Consolas, monospace; color: var(--muted);
+  white-space: pre; overflow: auto;
+}
+.about-foot { margin: 0; font-size: 11px; line-height: 1.45; }
+.about-foot a { color: var(--accent); }
+.about-foot-bar {
+  padding: 10px 18px 14px; border-top: 1px solid var(--border);
+  display: flex; justify-content: flex-end;
+}
 
 .search {
   width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;

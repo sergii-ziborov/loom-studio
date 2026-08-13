@@ -316,26 +316,28 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     <div className="forge-panel" aria-label="Loom Forge">
       <div className="forge-toolbar">
         <div className="forge-intro">
-          <strong>Forge</strong>
+          <strong>Forge · add package source</strong>
           <span className="muted">
-            Thin <strong>semantic ingestion</strong> (not a code graph): match → Registry drafts.
-            Inventory walks <strong>all Cargo workspace members</strong> under the path (path
-            access, not MCP). Local AST extract is bootstrap until Weavatrix facts feed Forge.
-            Compile = semantic adapter pack; broad packaging is Realforge. Paths on the{' '}
-            <em>loom-server host</em>. Never admits. Studio stays on HTTP only.
+            Point at a <strong>Cargo crate or workspace</strong> on the machine running{' '}
+            <code>loom-server</code>. Inventory lists <strong>all workspace members</strong> —
+            this is how beta grows beyond the pilot Registry (not by dumping crates into Library).
+            Flow: inventory → extract → match capabilities → draft implementations → optional
+            compile adapter pack. <strong>Never admits</strong> (human/policy via CLI). Deep code
+            intelligence stays in Weavatrix; broad packaging is Realforge. Studio = HTTP only.
           </span>
         </div>
         <label className="forge-path">
-          <span className="muted">Path (crate / workspace)</span>
+          <span className="muted">Package or workspace path (server host)</span>
           <input
             type="text"
             value={path}
-            placeholder="C:\path\to\crate-or-workspace"
+            placeholder="Absolute path: C:\…\my-crate or Cargo workspace root"
             onChange={e => setPath(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter') void runInventory()
             }}
             disabled={disabled}
+            title="Resolved on loom-server, not in the browser. Workspace inventory includes every member crate."
           />
         </label>
         <label className="forge-path">

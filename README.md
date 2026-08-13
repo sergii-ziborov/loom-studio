@@ -4,9 +4,9 @@ Visual frontend for **[Weavatrix Loom](https://github.com/sergii-ziborov/weavatr
 design typed **capability** graphs, swap implementations, run the playground, propose
 GraphPatch, run thin Forge ingestion, and export Rust via the Loom HTTP API.
 
-> **Status:** **v0.1 alpha UI** for the JSON pipeline vertical (working prototype).  
-> Studio is a shell only — semantic truth lives in `loom-server` / `wvx-command-bus`.  
-> Platform notes: [alpha prototype](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/alpha-prototype.md).
+> **Status:** **v0.2 beta UI** — JSON vertical + Library (capabilities) vs Forge
+> (package ingest) + **About**. Shell only; truth in `loom-server` / command bus.  
+> Platform: [beta](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/beta-prototype.md).
 
 ## Transport (hard rule)
 
@@ -19,8 +19,18 @@ embed Weavatrix, and does **not** depend on `wvx-mcp`.
 | CLI `wvx` | Humans / scripts |
 | MCP `wvx-mcp` / Weavatrix MCP | **Coding agents only** (optional; never product wiring) |
 
-Loom library crates are consumed by Realforge/Cortex via **Cargo path deps** —
-see Loom [crate-surface](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/crate-surface.md).
+## Library vs packages
+
+| Panel | What it is |
+| --- | --- |
+| **Library** | Loom **Capability Registry** — drop semantic capabilities |
+| **Forge** | Ingest **any crate/workspace path** on the server host → draft implementations |
+
+Library does **not** list all Cargo packages. Path ingest grows the Registry; then
+capabilities appear in Library. See About (`?` in the UI).
+
+Loom **Rust library crates** (for Realforge/Cortex) are path-consumable —
+[crate-surface](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/crate-surface.md).
 
 ## Not a code graph product
 

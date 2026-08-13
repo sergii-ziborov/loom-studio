@@ -1,7 +1,7 @@
 {
   "name": "loom-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0-beta.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "check:api": "node -e \"fetch('http://127.0.0.1:43917/health').then(r=>r.json()).then(j=>{if(!j.ok)process.exit(1);console.log('loom-server ok',j)}).catch(e=>{console.error('loom-server down:',e.message);console.error('Start: cd ../weavatrix-loom && powershell -File ./scripts/dev-server.ps1');process.exit(1)})\"",
-    "alpha:check": "npm run check:api && npm test && npm run build"
+    "alpha:check": "npm run check:api && npm test && npm run build",
+    "beta:check": "npm test && npm run build"
   },
   "dependencies": {
     "react": "^18.3.1",
