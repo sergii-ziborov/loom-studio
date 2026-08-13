@@ -199,7 +199,17 @@ export function ensurePositions(project: Project): Project {
 export function describeInstance(project: Project, instance: Instance): string {
   const cap = findCapability(project, instance.capability)
   if (!cap) return capabilityKey(instance.capability)
-  const inT = cap.inputs.map(p => `${p.id}`).join(', ')
-  const outT = cap.outputs.map(p => `${p.id}`).join(', ')
-  return `${inT || '∅'} → ${outT || '∅'}`
+  const inT = cap.inputs.map(p => p.id).join(', ') || '∅'
+  const outT = cap.outputs.map(p => p.id).join(', ') || '∅'
+  return `${inT} → ${outT}`
+}
+
+/** Longer human blurb for the Inspector description card. */
+export function describeCapabilityRole(project: Project, instance: Instance): string {
+  const cap = findCapability(project, instance.capability)
+  if (!cap) {
+    return `Instance "${instance.id}" references ${capabilityKey(instance.capability)}.`
+  }
+  const kind = cap.kind || 'capability'
+  return `${kind} node “${instance.id}” implements ${cap.id}@${cap.version}.`
 }

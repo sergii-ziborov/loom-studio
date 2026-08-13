@@ -449,6 +449,41 @@ export async function forgeDraft(
   return parseJson(res)
 }
 
+export interface InstallCandidateResult {
+  implementation_id: string
+  capability_key: string
+  capability_written?: string | null
+  path: string
+}
+
+export interface RegisterCandidatesReport {
+  package_name: string
+  considered: number
+  installed: InstallCandidateResult[]
+  skipped: string[]
+  notes: string[]
+}
+
+/**
+ * Draft + install matching implementations into the local registry as **candidates**.
+ * Default only_matched: only ontology-reusing mappings (not raw crates as Library rows).
+ */
+export async function forgeRegisterCandidates(
+  path: string,
+  opts?: { name?: string; only_matched?: boolean },
+): Promise<BusResponse<RegisterCandidatesReport>> {
+  const res = await apiFetch('/api/v1/forge/register-candidates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      path,
+      name: opts?.name,
+      only_matched: opts?.only_matched ?? true,
+    }),
+  })
+  return parseJson(res)
+}
+
 export interface CompileAdapterReport {
   implementation_id: string
   crate_name: string

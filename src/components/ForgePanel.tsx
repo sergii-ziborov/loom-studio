@@ -6,6 +6,7 @@ import {
   forgeGateC,
   forgeInventory,
   forgeMatch,
+  forgeRegisterCandidates,
   type AdapterDraft,
   type ApiCandidate,
   type CompileBatchReport,
@@ -15,6 +16,7 @@ import {
   type InventoryReport,
   type MatchReport,
   type PackageInventory,
+  type RegisterCandidatesReport,
 } from '../api/client'
 
 const PATH_KEY = 'loom-studio.forge.path'
@@ -24,6 +26,8 @@ const WS_KEY = 'loom-studio.forge.workspace'
 interface Props {
   serverOk: boolean | null
   onStatus: (msg: string) => void
+  /** Called after candidates are written to the local registry. */
+  onRegistryChanged?: () => void
 }
 
 function loadKey(key: string, fallback = '') {
@@ -34,7 +38,7 @@ function loadKey(key: string, fallback = '') {
   }
 }
 
-export function ForgePanel({ serverOk, onStatus }: Props) {
+export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
   const [path, setPath] = useState(() => loadKey(PATH_KEY))
   const [outDir, setOutDir] = useState(() => loadKey(OUT_KEY))
   const [workspace, setWorkspace] = useState(() => loadKey(WS_KEY))
@@ -46,12 +50,15 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
   const [matches, setMatches] = useState<MatchReport | null>(null)
   const [compile, setCompile] = useState<CompileBatchReport | null>(null)
   const [gateC, setGateC] = useState<GateCReport | null>(null)
+  const [registerReport, setRegisterReport] = useState<RegisterCandidatesReport | null>(null)
   const [selectedDraft, setSelectedDraft] = useState<AdapterDraft | null>(null)
   const [nameFilter, setNameFilter] = useState('')
   const [selectedPkg, setSelectedPkg] = useState<string | null>(null)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [q, setQ] = useState('')
   const [runCheck, setRunCheck] = useState(true)
+  const [onlyMatched, setOnlyMatched] = useState(true)
+  const [step, setStep] = useState<1 | 2 | 3>(1)
 
   useEffect(() => {
     try {
@@ -95,6 +102,8 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'inventory failed')
       setInventory(res.data)
       setSelectedPkg(res.data.packages[0]?.path ?? null)
+      setStep(2)
+      setRegisterReport(null)
       if (!workspace.trim()) setWorkspace(p)
       onStatus(`Forge inventory: ${res.data.packages.length} package(s) under ${res.data.root}`)
     } catch (e) {
@@ -191,6 +200,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'draft failed')
       setDrafts(res.data)
       setSelectedDraft(res.data.drafts[0] ?? null)
+      setStep(3)
       const reused = res.data.drafts.filter(d =>
         d.mapping_kind === 'exact_shape' || d.mapping_kind === 'compatible_shape',
       ).length
@@ -202,6 +212,42 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
       setSelectedDraft(null)
       setError(e instanceof Error ? e.message : 'Draft failed')
       onStatus(e instanceof Error ? e.message : 'Draft failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Draft + write matching implementations into registry-dev as candidates (not admitted). */
+  const runRegisterCandidates = async () => {
+    if (serverOk !== true) {
+      setError('loom-server offline')
+      return
+    }
+    const p = pkgOrPath()
+    if (!p) {
+      setError('Select a package or enter a path')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const res = await forgeRegisterCandidates(p, {
+        name: nameFilter.trim() || undefined,
+        only_matched: onlyMatched,
+      })
+      if (!res.ok || !res.data) {
+        throw new Error(res.diagnostics?.join('; ') || 'register-candidates failed')
+      }
+      setRegisterReport(res.data)
+      setStep(3)
+      onStatus(
+        `Registered ${res.data.installed.length} candidate(s) · skipped ${res.data.skipped.length} · package ${res.data.package_name}`,
+      )
+      onRegistryChanged?.()
+    } catch (e) {
+      setRegisterReport(null)
+      setError(e instanceof Error ? e.message : 'Register failed')
+      onStatus(e instanceof Error ? e.message : 'Register failed')
     } finally {
       setBusy(false)
     }
@@ -316,15 +362,18 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
     <div className="forge-panel" aria-label="Loom Forge">
       <div className="forge-toolbar">
         <div className="forge-intro">
-          <strong>Forge · add package source</strong>
+          <strong>Forge · connect Cargo path</strong>
           <span className="muted">
-            Point at a <strong>Cargo crate or workspace</strong> on the machine running{' '}
-            <code>loom-server</code>. Inventory lists <strong>all workspace members</strong> —
-            this is how beta grows beyond the pilot Registry (not by dumping crates into Library).
-            Flow: inventory → extract → match capabilities → draft implementations → optional
-            compile adapter pack. <strong>Never admits</strong> (human/policy via CLI). Deep code
-            intelligence stays in Weavatrix; broad packaging is Realforge. Studio = HTTP only.
+            Wizard: <strong>1 path</strong> → <strong>2 inventory</strong> →{' '}
+            <strong>3 draft / register candidates</strong>. Path is on the{' '}
+            <code>loom-server</code> host. Register writes <em>candidate</em> implementations under
+            existing capabilities (Library reload) — never admits. Not a crates dump into Library.
           </span>
+          <div className="forge-steps" aria-label="Forge steps">
+            <span className={step >= 1 ? 'on' : ''}>1 Source</span>
+            <span className={step >= 2 ? 'on' : ''}>2 Inventory</span>
+            <span className={step >= 3 ? 'on' : ''}>3 Draft / register</span>
+          </div>
         </div>
         <label className="forge-path">
           <span className="muted">Package or workspace path (server host)</span>
@@ -379,9 +428,20 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
           />
           <span className="muted">cargo check (compile / Gate C)</span>
         </label>
+        <label className="forge-check">
+          <input
+            type="checkbox"
+            checked={onlyMatched}
+            onChange={e => setOnlyMatched(e.target.checked)}
+            disabled={disabled}
+          />
+          <span className="muted" title="Only register drafts that map onto an existing capability">
+            only matched caps
+          </span>
+        </label>
         <div className="forge-actions">
           <button type="button" className="btn primary" disabled={disabled} onClick={() => void runInventory()}>
-            Inventory
+            1 · Inventory
           </button>
           <button
             type="button"
@@ -389,7 +449,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             disabled={disabled || !hasPkg}
             onClick={() => void runExtract()}
           >
-            Extract public API
+            Extract
           </button>
           <button
             type="button"
@@ -398,7 +458,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             title="FORGE-007: map fn shapes onto registry capability ontology"
             onClick={() => void runMatch()}
           >
-            Match capabilities
+            Match
           </button>
           <button
             type="button"
@@ -407,7 +467,16 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             title="Generate capability + implementation + Rust stub drafts"
             onClick={() => void runDraft()}
           >
-            Draft adapters
+            Draft
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={disabled || !hasPkg}
+            title="Draft and write candidate implementations into the local registry (not admitted). Library reloads."
+            onClick={() => void runRegisterCandidates()}
+          >
+            Register candidates
           </button>
           <button
             type="button"
@@ -416,7 +485,7 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             title="FORGE-008: write path-dep adapter crates; optional cargo check"
             onClick={() => void runCompile()}
           >
-            Compile adapters
+            Compile
           </button>
           <button
             type="button"
@@ -425,10 +494,19 @@ export function ForgePanel({ serverOk, onStatus }: Props) {
             title="Gate C pilot economics harness (fixture metrics)"
             onClick={() => void runGateC()}
           >
-            Gate C pilot
+            Gate C
           </button>
         </div>
         {error && <p className="danger forge-error">{error}</p>}
+        {registerReport && (
+          <p className="ok forge-register-note">
+            Candidates: installed <strong>{registerReport.installed.length}</strong> · skipped{' '}
+            {registerReport.skipped.length} · {registerReport.package_name}
+            {registerReport.installed.length > 0
+              ? ' · open Design → Library to see new impls under matched capabilities'
+              : ''}
+          </p>
+        )}
       </div>
 
       <div className="forge-body">

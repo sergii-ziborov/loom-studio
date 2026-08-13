@@ -121,6 +121,7 @@ export default function App() {
   const [dirty, setDirty] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [protocolVersion, setProtocolVersion] = useState<string | null>(null)
+  const [libReloadToken, setLibReloadToken] = useState(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
   /** Height of bottom diagnostics / run-trace panel (px), user-resizable. */
   const [bottomH, setBottomH] = useState(() => {
@@ -131,7 +132,16 @@ export default function App() {
     } catch { /* ignore */ }
     return 140
   })
+  /** Width of right Inspector panel (px), user-resizable. */
+  const [insW, setInsW] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem('loom-studio.insW'))
+      if (Number.isFinite(n) && n >= 280 && n <= 520) return Math.round(n)
+    } catch { /* ignore */ }
+    return 340
+  })
   const bottomDrag = useRef<{ startY: number; startH: number } | null>(null)
+  const insDrag = useRef<{ startX: number; startW: number } | null>(null)
 
   const onBottomResizePointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -157,6 +167,33 @@ export default function App() {
     setBottomH(h => {
       try { localStorage.setItem('loom-studio.bottomH', String(h)) } catch { /* ignore */ }
       return h
+    })
+  }, [])
+
+  const onInsResizePointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    insDrag.current = { startX: e.clientX, startW: insW }
+  }, [insW])
+
+  const onInsResizePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = insDrag.current
+    if (!d) return
+    // Drag splitter left → wider inspector
+    const next = Math.min(520, Math.max(280, d.startW + (d.startX - e.clientX)))
+    setInsW(Math.round(next))
+  }, [])
+
+  const onInsResizePointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!insDrag.current) return
+    insDrag.current = null
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch { /* ignore */ }
+    setInsW(w => {
+      try { localStorage.setItem('loom-studio.insW', String(w)) } catch { /* ignore */ }
+      return w
     })
   }, [])
 
@@ -922,14 +959,25 @@ export default function App() {
             </pre>
           </div>
         ) : mode === 'forge' ? (
-          <ForgePanel serverOk={serverOk} onStatus={setStatus} />
+          <ForgePanel
+            serverOk={serverOk}
+            onStatus={setStatus}
+            onRegistryChanged={() => {
+              setLibReloadToken(t => t + 1)
+              setStatus('Registry candidates updated — Library reloaded')
+            }}
+          />
         ) : (
-          <div className="workspace">
+          <div
+            className="workspace"
+            style={{ ['--ins-w' as string]: `${insW}px` }}
+          >
             <LibraryPanel
               onAdd={onAddCapability}
               serverOk={serverOk}
               portTypeFilter={portTypeFilter}
               portFilterLabel={portFilterLabel}
+              reloadToken={libReloadToken}
               onClearPortFilter={() => {
                 setConnectFrom(null)
                 setStatus('Port filter cleared')
@@ -957,6 +1005,39 @@ export default function App() {
               onDropCapability={(cap, pos) => onAddCapability(cap, pos)}
               onDropOnEdge={onDropOnEdge}
             />
+            <div
+              className="h-splitter"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize inspector"
+              aria-valuenow={insW}
+              aria-valuemin={280}
+              aria-valuemax={520}
+              tabIndex={0}
+              onPointerDown={onInsResizePointerDown}
+              onPointerMove={onInsResizePointerMove}
+              onPointerUp={onInsResizePointerUp}
+              onPointerCancel={onInsResizePointerUp}
+              onKeyDown={e => {
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault()
+                  setInsW(w => {
+                    const n = Math.min(520, w + 16)
+                    try { localStorage.setItem('loom-studio.insW', String(n)) } catch { /* ignore */ }
+                    return n
+                  })
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  setInsW(w => {
+                    const n = Math.max(280, w - 16)
+                    try { localStorage.setItem('loom-studio.insW', String(n)) } catch { /* ignore */ }
+                    return n
+                  })
+                }
+              }}
+            >
+              <span className="h-splitter-grip" aria-hidden />
+            </div>
             <Inspector
               project={project}
               selection={selection}

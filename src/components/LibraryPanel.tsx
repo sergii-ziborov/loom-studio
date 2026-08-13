@@ -29,6 +29,8 @@ interface Props {
   onClearPortFilter?: () => void
   /** Switch to Forge to ingest a Cargo path (packages are not Library rows). */
   onOpenForge?: () => void
+  /** Bump to force re-fetch of registry catalog (e.g. after Forge register). */
+  reloadToken?: number
 }
 
 type DetailState = {
@@ -60,6 +62,7 @@ export function LibraryPanel({
   portFilterLabel = null,
   onClearPortFilter,
   onOpenForge,
+  reloadToken = 0,
 }: Props) {
   const [q, setQ] = useState('')
   const [allHits, setAllHits] = useState<CapabilityHit[]>([])
@@ -113,7 +116,7 @@ export function LibraryPanel({
 
   useEffect(() => {
     void loadCatalog()
-  }, [loadCatalog])
+  }, [loadCatalog, reloadToken])
 
   // Prefetch inspect for small registry so search can use ports/types and detail is instant.
   useEffect(() => {
