@@ -3,10 +3,13 @@ import {
   forgeCargoSearch,
   forgeCompile,
   forgeDraft,
+  forgeDraftFacts,
   forgeExtract,
+  forgeFacts,
   forgeGateC,
   forgeInventory,
   forgeMatch,
+  forgeMatchFacts,
   forgeRegisterCandidates,
   forgeWorkspaceRoots,
   type AdapterDraft,
@@ -68,6 +71,8 @@ export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
   const [cargoNotes, setCargoNotes] = useState<string[]>([])
   const [cargoBusy, setCargoBusy] = useState(false)
   const [roots, setRoots] = useState<string[]>([])
+  /** Weavatrix facts JSON paste (wvx.facts.v0.1) — preferred over bootstrap AST. */
+  const [factsJson, setFactsJson] = useState('')
 
   useEffect(() => {
     try {
@@ -249,6 +254,62 @@ export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
       setMatches(null)
       setError(e instanceof Error ? e.message : 'Match failed')
       onStatus(e instanceof Error ? e.message : 'Match failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Preferred path: Weavatrix facts JSON → extract / match / draft (ADR-0012). */
+  const runFactsPipeline = async (mode: 'ingest' | 'match' | 'draft') => {
+    if (serverOk !== true) {
+      setError('loom-server offline')
+      return
+    }
+    const raw = factsJson.trim()
+    if (!raw) {
+      setError('Paste a Weavatrix facts JSON document (schema wvx.facts.v0.1)')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      if (mode === 'ingest') {
+        const res = await forgeFacts({ facts_json: raw })
+        if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'facts ingest failed')
+        setExtract(res.data)
+        setMatches(null)
+        setDrafts(null)
+        setStep(2)
+        onStatus(
+          `Weavatrix facts → ${res.data.candidates.length} candidate(s) · ${res.data.package_name} · ${res.data.status}`,
+        )
+        return
+      }
+      if (mode === 'match') {
+        const res = await forgeMatchFacts({ facts_json: raw })
+        if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'facts match failed')
+        setMatches(res.data)
+        setStep(2)
+        const reused = res.data.matches.filter(
+          m => m.mapping.kind === 'exact_shape' || m.mapping.kind === 'compatible_shape',
+        ).length
+        onStatus(
+          `Facts match: ${res.data.matches.length} fn(s) · ontology=${res.data.ontology_size} · reuses=${reused}`,
+        )
+        return
+      }
+      const res = await forgeDraftFacts({
+        facts_json: raw,
+        name: nameFilter.trim() || undefined,
+        out_dir: outDir.trim() || undefined,
+      })
+      if (!res.ok || !res.data) throw new Error(res.diagnostics?.join('; ') || 'facts draft failed')
+      setDrafts(res.data)
+      setStep(3)
+      onStatus(`Facts draft: ${res.data.drafts.length} draft(s) · ${res.data.package_name}`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Facts pipeline failed')
+      onStatus(e instanceof Error ? e.message : 'Facts pipeline failed')
     } finally {
       setBusy(false)
     }
@@ -481,6 +542,52 @@ export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
             ))}
           </div>
         )}
+
+        <label className="forge-field">
+          <span className="muted">
+            Weavatrix facts JSON <strong>(preferred)</strong> — schema{' '}
+            <code>wvx.facts.v0.1</code>
+          </span>
+          <textarea
+            className="forge-facts-ta"
+            value={factsJson}
+            onChange={e => setFactsJson(e.target.value)}
+            placeholder='{"schema_version":"wvx.facts.v0.1","source":"weavatrix","package_name":"…","entities":[…]}'
+            disabled={disabled}
+            rows={5}
+            spellCheck={false}
+            title="Paste Weavatrix code-facts export. Skips bootstrap Cargo/AST extract (ADR-0012)."
+          />
+        </label>
+        <div className="forge-actions forge-facts-actions">
+          <button
+            type="button"
+            className="btn primary"
+            disabled={disabled}
+            onClick={() => void runFactsPipeline('ingest')}
+            title="Facts → candidate extract (no path walk)"
+          >
+            Ingest facts
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={disabled}
+            onClick={() => void runFactsPipeline('match')}
+            title="Facts → FORGE-007 ontology match"
+          >
+            Match facts
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={disabled}
+            onClick={() => void runFactsPipeline('draft')}
+            title="Facts → adapter drafts (inventory_only)"
+          >
+            Draft from facts
+          </button>
+        </div>
         <label className="forge-path">
           <span className="muted">
             crates.io search (interactive){cargoBusy ? ' · …' : ''}

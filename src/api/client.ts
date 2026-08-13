@@ -431,6 +431,35 @@ export async function forgeMatch(path: string): Promise<BusResponse<MatchReport>
   return parseJson(res)
 }
 
+/**
+ * Ingest Weavatrix facts (`wvx.facts.v0.1`) → extract-shaped candidates.
+ * Prefer this over bootstrap AST extract (ADR-0012).
+ */
+export async function forgeFacts(opts: {
+  facts_json?: string
+  facts_path?: string
+}): Promise<BusResponse<ExtractReport>> {
+  const res = await apiFetch('/api/v1/forge/facts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  return parseJson(res)
+}
+
+/** FORGE-007 from Weavatrix facts JSON (no bootstrap AST). */
+export async function forgeMatchFacts(opts: {
+  facts_json?: string
+  facts_path?: string
+}): Promise<BusResponse<MatchReport>> {
+  const res = await apiFetch('/api/v1/forge/match', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  })
+  return parseJson(res)
+}
+
 /** Static adapter drafts (inventory_only). Optional name filter / server-side out_dir.
  * Server uses registry ontology for FORGE-007 capability matching. */
 export async function forgeDraft(
@@ -445,6 +474,21 @@ export async function forgeDraft(
       name: opts?.name,
       out_dir: opts?.out_dir,
     }),
+  })
+  return parseJson(res)
+}
+
+/** Draft from Weavatrix facts (preferred path). */
+export async function forgeDraftFacts(opts: {
+  facts_json?: string
+  facts_path?: string
+  name?: string
+  out_dir?: string
+}): Promise<BusResponse<DraftReport>> {
+  const res = await apiFetch('/api/v1/forge/draft', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
   })
   return parseJson(res)
 }
