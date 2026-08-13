@@ -57,13 +57,52 @@ Normative docs in the platform repo:
 - [ADR-0012 — ecosystem boundaries](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/adr/0012-ecosystem-boundaries.md)
 - [Ecosystem distribution](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/ecosystem-distribution.md)
 
-## Screenshot
+## Screenshots (v0.2 beta)
 
-![Loom Studio — JSON pilot pipeline](docs/images/studio-pilot.png)
+> Captured against live `loom-server` + Studio on the JSON pilot pipeline.
+> Refresh: `node scripts/capture-screens.mjs` (requires Edge/Chrome + running stack).
 
-*Design mode: capability library (left), typed WVX canvas with roomier auto-layout
-and edge port labels, instance inspector with multi-impl Run, run trace + output
-(bottom). Modes: Design · Run · Code · Forge (thin semantic ingestion).*
+### Design — Library + WVX canvas
+
+![Loom Studio Design — capability library and semantic canvas](docs/images/studio-design.png)
+
+*Modes Design · Run · Code · Forge. Left: **Registry Library** (capabilities, not crates).
+Center: typed WVX graph with port labels. Right: inspector.*
+
+### Inspector — swappable implementations
+
+![Instance inspector with implementation swap](docs/images/studio-inspector.png)
+
+*Select a node → contract description, ports, multi-impl picker. Swap backends without
+rewiring edges.*
+
+### Run — playground trace
+
+![Run mode with per-node trace and output](docs/images/studio-run.png)
+
+*Playground execution: per-node timings, active impl ids, output panel.*
+
+### Library — capability detail
+
+![Library exclusive capability page with implementations and evidence](docs/images/studio-library.png)
+
+*Double-click a capability: ports, error codes, implementations with lifecycle +
+multi-fact evidence (never a single “readiness %”).*
+
+### Forge — package → draft implementations
+
+![Forge wizard: path ingest, inventory, draft, register candidates](docs/images/studio-forge.png)
+
+*Thin semantic ingestion: host path → inventory → match → draft / register candidates.
+Never auto-admits. Not a crates dump into Library.*
+
+### About — product map
+
+![About modal: versions, Library vs packages, ecosystem](docs/images/studio-about.png)
+
+*HTTP-only transport, version chips, Library vs packages flow, ecosystem roles.*
+
+Hero alias (same as Design): [`studio-pilot.png`](docs/images/studio-pilot.png).
 
 ## Requirements
 
