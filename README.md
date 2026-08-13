@@ -1,10 +1,36 @@
 # Loom Studio
 
 Visual frontend for **[Weavatrix Loom](https://github.com/sergii-ziborov/weavatrix-loom)** —
-design typed capability graphs, swap implementations, run the playground, propose
-GraphPatch (rule or intent), inspect Forge inventory, and export Rust via the Loom HTTP API.
+design typed **capability** graphs, swap implementations, run the playground, propose
+GraphPatch, run thin Forge ingestion, and export Rust via the Loom HTTP API.
 
-> **Status:** public **v0.1 pilot UI** for the JSON pipeline vertical slice.
+> **Status:** public **v0.1 pilot UI** for the JSON pipeline vertical slice.  
+> Studio is a shell only — semantic truth lives in `loom-server` / `wvx-command-bus`.
+
+## Not a code graph product
+
+The canvas is a **WVX semantic graph** (Capability · Instance · Binding), **not** a
+Weavatrix code graph (File · Function · Call · Import).
+
+| Product | Role |
+| --- | --- |
+| **[Weavatrix](https://github.com/sergii-ziborov/weavatrix)** | Code intelligence — *what exists in source* |
+| **[Weavatrix Loom](https://github.com/sergii-ziborov/weavatrix-loom)** | Semantic composition — *meaning / proof / compose → Rust* |
+| **Loom Studio** (this) | UI over Loom |
+| **Realforge** | Artifact construction (scaffold / package / deploy) |
+| **[FerroSift](https://github.com/sergii-ziborov/ferrosift)** | Transform recipes/ops → optional Loom Implementations |
+| **[Cortex Loom](https://github.com/sergii-ziborov/cortex-loom)** | Agent workflow / token economy |
+
+```text
+Weavatrix (facts) → Loom (Registry + compose + compile) → Realforge (artifacts)
+                         ▲
+              FerroSift may back Implementations
+```
+
+Normative docs in the platform repo:
+
+- [ADR-0012 — ecosystem boundaries](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/adr/0012-ecosystem-boundaries.md)
+- [Ecosystem distribution](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/ecosystem-distribution.md)
 
 ## Screenshot
 
@@ -12,7 +38,7 @@ GraphPatch (rule or intent), inspect Forge inventory, and export Rust via the Lo
 
 *Design mode: capability library (left), typed WVX canvas with roomier auto-layout
 and edge port labels, instance inspector with multi-impl Run, run trace + output
-(bottom). Modes: Design · Run · Code · Forge.*
+(bottom). Modes: Design · Run · Code · Forge (thin semantic ingestion).*
 
 ## Requirements
 
@@ -29,7 +55,7 @@ cargo run -p loom-server
 
 **API keys:** Studio never stores or ships `XAI_API_KEY`. Optional LLM GraphPatch uses
 the key only on **loom-server**. All core features (run, validate, export, library,
-Forge inventory, heuristic intents) work **without** any cloud key.
+Forge match/draft, heuristic intents) work **without** any cloud key.
 
 ## Develop
 
@@ -54,15 +80,15 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build`, and 
 
 | Area | Behavior |
 | --- | --- |
-| **Library** | Search registry; **click** = details (lifecycle + evidence chips); **Add** or **drag** |
-| **Canvas** | Typed WVX graph; ports, edges, **drop-from-library** / **drop-on-edge** insert |
-| **Inspector** | Contract, multi-impl picker + **Run** per impl, **Compare all** timings, config JSON |
-| **Run** | Playground execute + per-node trace (**Ctrl+Enter**) |
+| **Library** | Search Loom **Registry**; **click** = lifecycle + evidence; **Add** / **drag** |
+| **Canvas** | **Semantic** WVX graph — ports, bindings, drop-on-edge (not File/Call nodes) |
+| **Inspector** | Contract, multi-impl picker + **Run** per impl, **Compare all** timings |
+| **Run** | Playground + per-node trace (**Ctrl+Enter**) |
 | **Validate** | Structural/type validation via the server |
-| **Export (Code)** | Generated Rust sources |
-| **Propose patch** | Relative pilot GraphPatch (safe re-apply) |
+| **Export (Code)** | Loom **semantic compiler** output (ordinary Rust) |
+| **Propose patch** | Relative pilot GraphPatch |
 | **Propose intent** | Heuristic / optional LLM → GraphPatch ops only (Accept / Reject) |
-| **Forge** | Thin **semantic ingestion** (ADR-0012): match/draft toward Registry; local inventory/AST is bootstrap until Weavatrix facts; compile adapters = Loom semantic pack, not Realforge; **Gate C** pilot (never admits) |
+| **Forge** | Thin **semantic ingestion** ([ADR-0012](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/adr/0012-ecosystem-boundaries.md)): match/draft toward Registry; local inventory/AST = bootstrap until Weavatrix facts; compile = semantic adapter pack (not Realforge); Gate C pilot; **never admits** |
 
 The Studio does **not** own semantic truth. Validation, run, registry, export, and
 patches are performed by `loom-server` / `wvx-command-bus`.
@@ -84,8 +110,8 @@ patches are performed by `loom-server` / `wvx-command-bus`.
 | --- | --- | --- |
 | **1** | Design | Structure, bind, library, drop-on-edge |
 | **2** | Run | Playground, per-node trace, impl compare |
-| **3** | Code | Exported Rust sources |
-| **4** | Forge | Static crate inventory / extract |
+| **3** | Code | Exported Rust (Loom compiler) |
+| **4** | Forge | Thin ingestion: match / draft / compile / Gate C |
 
 Same WVX project; projections only change which shell is active (not a second backend).
 
@@ -114,8 +140,11 @@ docs/images/     # README screenshots
 
 | Repo | Role |
 | --- | --- |
-| **[weavatrix-loom](https://github.com/sergii-ziborov/weavatrix-loom)** | Platform, CLI, MCP, HTTP, registry, schemas, ADRs |
+| **[weavatrix-loom](https://github.com/sergii-ziborov/weavatrix-loom)** | Platform, CLI, MCP, HTTP, **Registry**, compiler, ADRs |
 | **[loom-studio](https://github.com/sergii-ziborov/loom-studio)** (this) | TypeScript / React Studio UI |
+| **[weavatrix](https://github.com/sergii-ziborov/weavatrix)** | Code intelligence (facts Loom should consume) |
+| **[ferrosift](https://github.com/sergii-ziborov/ferrosift)** | Transform ops/recipes → optional Implementations |
+| **[cortex-loom](https://github.com/sergii-ziborov/cortex-loom)** | Agent process / context |
 
 ## License
 
