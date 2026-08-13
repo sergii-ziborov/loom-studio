@@ -4,8 +4,9 @@ Visual frontend for **[Weavatrix Loom](https://github.com/sergii-ziborov/weavatr
 design typed **capability** graphs, swap implementations, run the playground, propose
 GraphPatch, run thin Forge ingestion, and export Rust via the Loom HTTP API.
 
-> **Status:** public **v0.1 pilot UI** for the JSON pipeline vertical slice.  
-> Studio is a shell only — semantic truth lives in `loom-server` / `wvx-command-bus`.
+> **Status:** **v0.1 alpha UI** for the JSON pipeline vertical (working prototype).  
+> Studio is a shell only — semantic truth lives in `loom-server` / `wvx-command-bus`.  
+> Platform notes: [alpha prototype](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/alpha-prototype.md).
 
 ## Transport (hard rule)
 

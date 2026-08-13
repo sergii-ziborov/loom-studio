@@ -67,6 +67,26 @@ function authHeaders(extra?: HeadersInit): HeadersInit {
   return h
 }
 
+/**
+ * Authenticated fetch for loom-server. On 401 (e.g. server restarted with a new
+ * process token) re-bootstrap once and retry — required for alpha UX.
+ */
+async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  if (!sessionToken) await bootstrapSession()
+  const once = (): RequestInit => ({
+    ...init,
+    headers: authHeaders(init.headers),
+    cache: init.cache ?? 'no-store',
+  })
+  let res = await fetch(input, once())
+  if (res.status === 401) {
+    setSessionToken(null)
+    await bootstrapSession()
+    res = await fetch(input, once())
+  }
+  return res
+}
+
 async function parseJson<T>(response: Response): Promise<T> {
   const text = await response.text()
   let parsed: unknown = null
@@ -107,8 +127,8 @@ async function parseJson<T>(response: Response): Promise<T> {
 
 export async function health(signal?: AbortSignal): Promise<boolean> {
   try {
-    // Bootstrap token early so subsequent API calls succeed after SEC-001.
-    if (!sessionToken) await bootstrapSession()
+    // Always refresh token on health poll so a restarted loom-server recovers.
+    await bootstrapSession()
     const res = await fetch('/health', { signal, cache: 'no-store' })
     if (!res.ok) return false
     const body = await res.json().catch(() => null) as { ok?: boolean } | null
@@ -119,9 +139,9 @@ export async function health(signal?: AbortSignal): Promise<boolean> {
 }
 
 export async function validateProject(project: Project): Promise<BusResponse<ValidationReport>> {
-  const res = await fetch('/api/v1/project/validate', {
+  const res = await apiFetch('/api/v1/project/validate', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ project }),
   })
   return parseJson(res)
@@ -132,9 +152,9 @@ export async function runProject(
   inputJson: string,
   impls: Record<string, string> = {},
 ): Promise<BusResponse<RunResult>> {
-  const res = await fetch('/api/v1/project/run', {
+  const res = await apiFetch('/api/v1/project/run', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ project, input_json: inputJson, impls }),
   })
   return parseJson(res)
@@ -144,23 +164,21 @@ export async function exportRust(
   project: Project,
   impls: Record<string, string> = {},
 ): Promise<BusResponse<GeneratedWorkspace>> {
-  const res = await fetch('/api/v1/project/export-rust', {
+  const res = await apiFetch('/api/v1/project/export-rust', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ project, impls }),
   })
   return parseJson(res)
 }
 
 export async function registrySummary(): Promise<BusResponse<RegistrySummary>> {
-  const res = await fetch('/api/v1/registry/summary', { headers: authHeaders() })
+  const res = await apiFetch('/api/v1/registry/summary')
   return parseJson(res)
 }
 
 export async function registrySearch(q: string): Promise<BusResponse<CapabilityHit[]>> {
-  const res = await fetch(`/api/v1/registry/search?q=${encodeURIComponent(q)}`, {
-    headers: authHeaders(),
-  })
+  const res = await apiFetch(`/api/v1/registry/search?q=${encodeURIComponent(q)}`)
   return parseJson(res)
 }
 
@@ -169,16 +187,12 @@ export async function registryImplementations(
 ): Promise<BusResponse<ImplementationHit[]>> {
   const params = new URLSearchParams()
   if (capability) params.set('capability', capability)
-  const res = await fetch(`/api/v1/registry/implementations?${params}`, {
-    headers: authHeaders(),
-  })
+  const res = await apiFetch(`/api/v1/registry/implementations?${params}`)
   return parseJson(res)
 }
 
 export async function registryInspect(key: string): Promise<BusResponse<unknown>> {
-  const res = await fetch(`/api/v1/registry/inspect/${encodeURIComponent(key)}`, {
-    headers: authHeaders(),
-  })
+  const res = await apiFetch(`/api/v1/registry/inspect/${encodeURIComponent(key)}`)
   return parseJson(res)
 }
 
@@ -209,9 +223,7 @@ export interface AdmissionReport {
 
 /** Lifecycle vs evidence audit (overclaim = fail). Not full Gate E. */
 export async function registryAdmission(): Promise<BusResponse<AdmissionReport>> {
-  const res = await fetch('/api/v1/registry/admission', {
-    headers: authHeaders(),
-  })
+  const res = await apiFetch('/api/v1/registry/admission')
   return parseJson(res)
 }
 
@@ -232,9 +244,9 @@ export interface PatchApplyResult {
 
 /** Propose GraphPatch relative to the current project (server diffs pilot recipe). */
 export async function proposePatch(project?: Project): Promise<BusResponse<GraphPatch>> {
-  const res = await fetch('/api/v1/graph/propose_patch', {
+  const res = await apiFetch('/api/v1/graph/propose_patch', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(project ? { project } : {}),
   })
   return parseJson(res)
@@ -253,9 +265,9 @@ export async function proposeIntent(
   project: Project,
   intent: string,
 ): Promise<BusResponse<IntentProposeResult>> {
-  const res = await fetch('/api/v1/graph/propose_intent', {
+  const res = await apiFetch('/api/v1/graph/propose_intent', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ project, intent }),
   })
   return parseJson(res)
@@ -270,9 +282,9 @@ export async function applyPatch(
     ...patch,
     base_revision: patch.base_revision ?? project.revision ?? 0,
   }
-  const res = await fetch('/api/v1/graph/apply_patch', {
+  const res = await apiFetch('/api/v1/graph/apply_patch', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ project, patch: stamped }),
   })
   return parseJson(res)
@@ -340,18 +352,18 @@ export interface ExtractReport {
 }
 
 export async function forgeInventory(path: string): Promise<BusResponse<InventoryReport>> {
-  const res = await fetch('/api/v1/forge/inventory', {
+  const res = await apiFetch('/api/v1/forge/inventory', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path }),
   })
   return parseJson(res)
 }
 
 export async function forgeExtract(path: string): Promise<BusResponse<ExtractReport>> {
-  const res = await fetch('/api/v1/forge/extract', {
+  const res = await apiFetch('/api/v1/forge/extract', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path }),
   })
   return parseJson(res)
@@ -411,9 +423,9 @@ export interface MatchReport {
 
 /** FORGE-007: match public fn candidates to registry capability ontology. */
 export async function forgeMatch(path: string): Promise<BusResponse<MatchReport>> {
-  const res = await fetch('/api/v1/forge/match', {
+  const res = await apiFetch('/api/v1/forge/match', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path }),
   })
   return parseJson(res)
@@ -425,9 +437,9 @@ export async function forgeDraft(
   path: string,
   opts?: { name?: string; out_dir?: string },
 ): Promise<BusResponse<DraftReport>> {
-  const res = await fetch('/api/v1/forge/draft', {
+  const res = await apiFetch('/api/v1/forge/draft', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       path,
       name: opts?.name,
@@ -465,9 +477,9 @@ export async function forgeCompile(
   outDir: string,
   opts?: { name?: string; check?: boolean },
 ): Promise<BusResponse<CompileBatchReport>> {
-  const res = await fetch('/api/v1/forge/compile', {
+  const res = await apiFetch('/api/v1/forge/compile', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       path,
       out_dir: outDir,
@@ -506,9 +518,9 @@ export async function forgeGateC(opts?: {
   workspace?: string
   check?: boolean
 }): Promise<BusResponse<GateCReport>> {
-  const res = await fetch('/api/v1/forge/gate-c', {
+  const res = await apiFetch('/api/v1/forge/gate-c', {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       workspace: opts?.workspace,
       check: opts?.check ?? true,

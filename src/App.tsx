@@ -70,7 +70,7 @@ const MODE_META: Record<StudioMode, { label: string; hint: string; kbd: string }
   design: { label: 'Design', hint: 'Structure · bind · drop-on-edge', kbd: '1' },
   run: { label: 'Run', hint: 'Playground · trace · compare', kbd: '2' },
   code: { label: 'Code', hint: 'Exported Rust projection', kbd: '3' },
-  forge: { label: 'Forge', hint: 'Static inventory / extract', kbd: '4' },
+  forge: { label: 'Forge', hint: 'Semantic ingestion · match · draft', kbd: '4' },
 }
 
 const MODE_ORDER: StudioMode[] = ['design', 'run', 'code', 'forge']
@@ -670,9 +670,11 @@ export default function App() {
         <div className="offline-banner" role="alert">
           <strong>loom-server unreachable</strong>
           <span>
-            Start API:
+            Start API (alpha):
             {' '}
-            <code>cd weavatrix-loom ; cargo run -p loom-server</code>
+            <code>cd weavatrix-loom ; powershell -File ./scripts/dev-server.ps1</code>
+            {' '}
+            then reload — Studio uses HTTP only (token auto-bootstrap).
           </span>
         </div>
       )}
