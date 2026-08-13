@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  forgeCargoSearch,
   forgeCompile,
   forgeDraft,
   forgeExtract,
@@ -7,8 +8,10 @@ import {
   forgeInventory,
   forgeMatch,
   forgeRegisterCandidates,
+  forgeWorkspaceRoots,
   type AdapterDraft,
   type ApiCandidate,
+  type CargoSearchHit,
   type CompileBatchReport,
   type DraftReport,
   type ExtractReport,
@@ -59,6 +62,12 @@ export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
   const [runCheck, setRunCheck] = useState(true)
   const [onlyMatched, setOnlyMatched] = useState(true)
   const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [pkgFilter, setPkgFilter] = useState('')
+  const [cargoQ, setCargoQ] = useState('')
+  const [cargoHits, setCargoHits] = useState<CargoSearchHit[]>([])
+  const [cargoNotes, setCargoNotes] = useState<string[]>([])
+  const [cargoBusy, setCargoBusy] = useState(false)
+  const [roots, setRoots] = useState<string[]>([])
 
   useEffect(() => {
     try {
@@ -78,7 +87,71 @@ export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
     } catch { /* ignore */ }
   }, [workspace])
 
+  useEffect(() => {
+    if (serverOk !== true) return
+    void forgeWorkspaceRoots()
+      .then(r => setRoots(r.data?.roots ?? []))
+      .catch(() => setRoots([]))
+  }, [serverOk])
+
+  // Debounced crates.io search
+  useEffect(() => {
+    if (serverOk !== true) return
+    const q = cargoQ.trim()
+    if (q.length < 2) {
+      setCargoHits([])
+      setCargoNotes([])
+      return
+    }
+    const t = window.setTimeout(() => {
+      setCargoBusy(true)
+      void forgeCargoSearch(q, 8)
+        .then(r => {
+          setCargoHits(r.data?.hits ?? [])
+          setCargoNotes(r.data?.notes ?? [])
+          if (!r.ok && r.diagnostics?.length) {
+            setError(r.diagnostics.join('; '))
+          }
+        })
+        .catch(e => {
+          setCargoHits([])
+          setCargoNotes([e instanceof Error ? e.message : 'cargo search failed'])
+        })
+        .finally(() => setCargoBusy(false))
+    }, 400)
+    return () => window.clearTimeout(t)
+  }, [cargoQ, serverOk])
+
   const pkgOrPath = () => (selectedPkg ?? path).trim()
+
+  const filteredPackages = useMemo(() => {
+    if (!inventory) return [] as PackageInventory[]
+    const tokens = pkgFilter
+      .toLowerCase()
+      .split(/\s+/)
+      .map(t => t.trim())
+      .filter(Boolean)
+    if (tokens.length === 0) return inventory.packages
+    return inventory.packages.filter(p => {
+      const hay = `${p.name} ${p.path} ${p.description ?? ''} ${p.version}`.toLowerCase()
+      return tokens.every(t => hay.includes(t))
+    })
+  }, [inventory, pkgFilter])
+
+  const pickCargoHit = (hit: CargoSearchHit) => {
+    setNameFilter(hit.name)
+    if (hit.local_path) {
+      setPath(hit.local_path)
+      setSelectedPkg(hit.local_path)
+      onStatus(
+        `Cargo: ${hit.name}@${hit.version} → local cache path set. Run Inventory.`,
+      )
+    } else {
+      onStatus(
+        `Cargo: ${hit.name}@${hit.version} — no local cache path. Point Path at a checkout or cargo vendor, then Inventory.`,
+      )
+    }
+  }
 
   const runInventory = async () => {
     if (serverOk !== true) {
@@ -389,6 +462,69 @@ export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
             title="Resolved on loom-server, not in the browser. Workspace inventory includes every member crate."
           />
         </label>
+        {roots.length > 0 && (
+          <div className="forge-presets" aria-label="Path presets">
+            {roots.slice(0, 4).map(r => (
+              <button
+                key={r}
+                type="button"
+                className="btn forge-preset"
+                disabled={disabled}
+                title={r}
+                onClick={() => {
+                  setPath(r)
+                  onStatus(`Path preset: ${r}`)
+                }}
+              >
+                {r.split(/[/\\]/).filter(Boolean).slice(-2).join('/')}
+              </button>
+            ))}
+          </div>
+        )}
+        <label className="forge-path">
+          <span className="muted">
+            crates.io search (interactive){cargoBusy ? ' · …' : ''}
+          </span>
+          <input
+            type="search"
+            value={cargoQ}
+            placeholder="e.g. serde_json, bytes, tokio…"
+            onChange={e => setCargoQ(e.target.value)}
+            disabled={disabled}
+            autoComplete="off"
+            spellCheck={false}
+            title="Uses host cargo search. Hits with a local cache path can Inventory immediately."
+          />
+        </label>
+        {cargoHits.length > 0 && (
+          <ul className="forge-cargo-hits" aria-label="crates.io results">
+            {cargoHits.map(h => (
+              <li key={`${h.name}@${h.version}`}>
+                <button
+                  type="button"
+                  className={`forge-cargo-hit${h.local_path ? ' cached' : ''}`}
+                  disabled={disabled}
+                  onClick={() => pickCargoHit(h)}
+                  title={
+                    h.local_path
+                      ? `Local: ${h.local_path}`
+                      : 'Not in local cargo cache — set a path manually after checkout'
+                  }
+                >
+                  <strong>
+                    {h.name}
+                    <span className="muted"> @{h.version}</span>
+                  </strong>
+                  <span className="muted forge-cargo-desc">{h.description || '—'}</span>
+                  <em>{h.local_path ? 'local cache · click → Inventory path' : 'crates.io only · need path'}</em>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {cargoNotes.length > 0 && cargoQ.trim().length >= 2 && (
+          <p className="muted forge-cargo-notes">{cargoNotes.join(' · ')}</p>
+        )}
         <label className="forge-path">
           <span className="muted">Draft / compile name filter</span>
           <input
@@ -511,29 +647,56 @@ export function ForgePanel({ serverOk, onStatus, onRegistryChanged }: Props) {
 
       <div className="forge-body">
         <section className="forge-col" aria-label="Packages">
-          <h3>Packages {inventory ? `(${inventory.packages.length})` : ''}</h3>
+          <h3>
+            Packages{' '}
+            {inventory
+              ? `(${filteredPackages.length}${
+                  filteredPackages.length !== inventory.packages.length
+                    ? `/${inventory.packages.length}`
+                    : ''
+                })`
+              : ''}
+          </h3>
           {!inventory && (
             <p className="muted">
-              Run <strong>Inventory</strong> on a Cargo workspace or crate. Example: the weavatrix-loom repo root.
+              <strong>1 · Inventory</strong> a workspace path, or search crates.io above and pick a
+              hit with <em>local cache</em>.
             </p>
           )}
           {inventory && (
-            <ul className="forge-pkg-list">
-              {inventory.packages.map(pkg => (
-                <li key={pkg.path}>
-                  <button
-                    type="button"
-                    className={`forge-pkg${selectedPkg === pkg.path ? ' selected' : ''}`}
-                    onClick={() => setSelectedPkg(pkg.path)}
-                  >
-                    <strong>{pkg.name}</strong>
-                    <span className="muted"> v{pkg.version}</span>
-                    {pkg.is_workspace_root && <span className="chip">workspace</span>}
-                    <em>{pkg.path}</em>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <input
+                className="search forge-pkg-filter"
+                type="search"
+                value={pkgFilter}
+                placeholder="Filter packages: name, path…"
+                onChange={e => setPkgFilter(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <ul className="forge-pkg-list">
+                {filteredPackages.map(pkg => (
+                  <li key={pkg.path}>
+                    <button
+                      type="button"
+                      className={`forge-pkg${selectedPkg === pkg.path ? ' selected' : ''}`}
+                      onClick={() => {
+                        setSelectedPkg(pkg.path)
+                        setStep(2)
+                      }}
+                    >
+                      <strong>{pkg.name}</strong>
+                      <span className="muted"> v{pkg.version}</span>
+                      {pkg.is_workspace_root && <span className="chip">workspace</span>}
+                      <em>{pkg.path}</em>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {filteredPackages.length === 0 && (
+                <p className="muted">No packages match filter.</p>
+              )}
+            </>
           )}
           {selectedPkg && inventory && (
             <PackageDetail

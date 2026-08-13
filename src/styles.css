@@ -367,6 +367,66 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   margin: 8px 0 0;
   font-size: 12px;
 }
+.forge-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.forge-preset {
+  font-size: 10px !important;
+  padding: 3px 8px !important;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forge-cargo-hits {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow: auto;
+}
+.forge-cargo-hit {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.forge-cargo-hit:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-raised));
+}
+.forge-cargo-hit.cached {
+  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+}
+.forge-cargo-desc {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forge-cargo-hit em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--subtle);
+}
+.forge-cargo-notes {
+  margin: 0 0 8px;
+  font-size: 11px;
+}
+.forge-pkg-filter {
+  margin-bottom: 8px;
+}
 
 .panel {
   background: var(--surface);

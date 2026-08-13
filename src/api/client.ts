@@ -484,6 +484,36 @@ export async function forgeRegisterCandidates(
   return parseJson(res)
 }
 
+export interface CargoSearchHit {
+  name: string
+  version: string
+  description: string
+  local_path?: string | null
+}
+
+export interface CargoSearchReport {
+  query: string
+  hits: CargoSearchHit[]
+  notes: string[]
+}
+
+/** Interactive crates.io search via host `cargo search` (server-side). */
+export async function forgeCargoSearch(
+  q: string,
+  limit = 8,
+): Promise<BusResponse<CargoSearchReport>> {
+  const params = new URLSearchParams({ q, limit: String(limit) })
+  const res = await apiFetch(`/api/v1/forge/cargo-search?${params}`)
+  return parseJson(res)
+}
+
+export async function forgeWorkspaceRoots(): Promise<
+  BusResponse<{ roots: string[] }>
+> {
+  const res = await apiFetch('/api/v1/forge/workspace-roots')
+  return parseJson(res)
+}
+
 export interface CompileAdapterReport {
   implementation_id: string
   crate_name: string
