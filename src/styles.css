@@ -455,6 +455,26 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .lib-forge-link { align-self: flex-start; margin-top: 2px; padding: 4px 10px; font-size: 11px; }
 .lib-stats { margin: 0 0 4px; }
 .status-line { font-size: 12px; max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Multi-domain pilot menu (P2) */
+.pilot-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.pilot-select select {
+  background: var(--panel, #1a1d24);
+  color: inherit;
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  padding: 4px 8px;
+  max-width: 11rem;
+  font-size: 12px;
+}
+.pilot-select select:disabled {
+  opacity: 0.5;
+}
 .intent-field {
   display: flex; gap: 6px; align-items: center; font-size: 12px;
 }

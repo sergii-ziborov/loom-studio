@@ -227,6 +227,99 @@ export async function registryAdmission(): Promise<BusResponse<AdmissionReport>>
   return parseJson(res)
 }
 
+export interface TruthfulAuditItem {
+  full_id: string
+  ok: boolean
+  findings?: string[]
+  [key: string]: unknown
+}
+
+export interface TruthfulAuditReport {
+  ok: boolean
+  checked?: number
+  items?: TruthfulAuditItem[]
+  findings?: string[]
+  [key: string]: unknown
+}
+
+/** Evidence artifacts required for conformant+ (M1 truthful). */
+export async function registryTruthful(): Promise<BusResponse<TruthfulAuditReport>> {
+  const res = await apiFetch('/api/v1/registry/truthful')
+  return parseJson(res)
+}
+
+export interface ProfileSummary {
+  id: string
+  version?: string
+  capability_key?: string
+  title?: string
+  path: string
+}
+
+export async function registryProfiles(): Promise<BusResponse<ProfileSummary[]>> {
+  const res = await apiFetch('/api/v1/registry/profiles')
+  return parseJson(res)
+}
+
+export interface FamilySummary {
+  family: string
+  capabilities: number
+  implementations: number
+}
+
+export async function registryFamilies(): Promise<BusResponse<FamilySummary[]>> {
+  const res = await apiFetch('/api/v1/registry/families')
+  return parseJson(res)
+}
+
+export interface ResolveDecision {
+  capability_key: string
+  policy_id?: string
+  profile_id?: string
+  chosen?: string | null
+  ranked?: string[]
+  explanation?: string[]
+  rejected?: { implementation_id: string; reason: string }[]
+  [key: string]: unknown
+}
+
+export async function registryResolve(
+  capability: string,
+  policyPreset: 'dev' | 'release' = 'dev',
+): Promise<BusResponse<ResolveDecision>> {
+  const res = await apiFetch('/api/v1/registry/resolve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ capability, policy_preset: policyPreset }),
+  })
+  return parseJson(res)
+}
+
+export async function registryVerifyEvidence(
+  fullId: string,
+): Promise<BusResponse<{ ok?: boolean; findings?: string[] }>> {
+  const res = await apiFetch(
+    `/api/v1/registry/verify-evidence/${encodeURIComponent(fullId)}`,
+  )
+  return parseJson(res)
+}
+
+export interface PilotCatalogEntry {
+  id: string
+  label: string
+  domain: string
+  family: string
+  fixture: string
+  default_input: string
+  notes: string
+}
+
+/** Multi-domain pilot catalog (Domains 1–4 + text). */
+export async function pilotCatalog(): Promise<BusResponse<PilotCatalogEntry[]>> {
+  const res = await apiFetch('/api/v1/pilot/catalog')
+  return parseJson(res)
+}
+
 export interface GraphPatch {
   ops: unknown[]
   rationale?: string

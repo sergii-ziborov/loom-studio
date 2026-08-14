@@ -4,8 +4,9 @@ Visual frontend for **[Weavatrix Loom](https://github.com/sergii-ziborov/weavatr
 design typed **capability** graphs, swap implementations, run the playground, propose
 GraphPatch, run thin Forge ingestion, and export Rust via the Loom HTTP API.
 
-> **Status:** **v0.2 beta UI** — JSON vertical + Library (capabilities) vs Forge
-> (package ingest) + **About**. Shell only; truth in `loom-server` / command bus.  
+> **Status:** **v0.2 beta UI + P2 multi-domain** — Domains 1–4 + text pilots,
+> Library (capabilities) vs Forge (package ingest), header **admit/truthful** trust
+> chips, **About**. Shell only; truth in `loom-server` / command bus.  
 > Platform: [beta](https://github.com/sergii-ziborov/weavatrix-loom/blob/main/docs/beta-prototype.md).
 
 ## Transport (hard rule)
@@ -18,6 +19,23 @@ embed Weavatrix, and does **not** depend on `wvx-mcp`.
 | HTTP `loom-server` | **This UI** |
 | CLI `wvx` | Humans / scripts |
 | MCP `wvx-mcp` / Weavatrix MCP | **Coding agents only** (optional; never product wiring) |
+
+## Multi-domain pilots (P2)
+
+Toolbar **Pilot** menu loads fixtures that match `weavatrix-loom` domains:
+
+| Pilot | Family | Notes |
+| --- | --- | --- |
+| JSON · D1 | `data.json` | parse → path_set → serialize |
+| Text | `data.text` | unicode upper → lower |
+| Hash · D2 | `data.hash` | SHA-256 multi-impl |
+| Compress · D3 | `data.compress` | gzip → gunzip |
+| Codec · D4 | `data.codec` | hex → base64 / round-trip |
+
+Header chips (when `loom-server` is up): **admit** (overclaim audit) · **truthful**
+(artifact audit). Requires loom-server with P2 routes:
+`/registry/truthful`, `/registry/profiles`, `/registry/families`, `/registry/resolve`,
+`/pilot/catalog`.
 
 ## Library vs packages
 

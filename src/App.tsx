@@ -6,6 +6,8 @@ import {
   health,
   proposeIntent,
   proposePatch,
+  registryAdmission,
+  registryTruthful,
   runProject,
   validateProject,
   type GraphPatch,
@@ -18,6 +20,9 @@ import { LibraryPanel } from './components/LibraryPanel'
 import pilotFixture from './fixtures/pilot-json-pipeline.wvx.json'
 import pilotTextFixture from './fixtures/pilot-text-pipeline.wvx.json'
 import pilotHashFixture from './fixtures/pilot-hash-pipeline.wvx.json'
+import pilotCompressFixture from './fixtures/pilot-compress-pipeline.wvx.json'
+import pilotCodecFixture from './fixtures/pilot-codec-pipeline.wvx.json'
+import pilotCodecRoundtripFixture from './fixtures/pilot-codec-roundtrip.wvx.json'
 import {
   buildCompareReport,
   extractNodeError,
@@ -67,6 +72,63 @@ import type {
   ValidationReport,
 } from './types'
 
+/** Multi-domain pilots (P2) — mirrors loom-server `/api/v1/pilot/catalog`. */
+type PilotId = 'json' | 'text' | 'hash' | 'compress' | 'codec' | 'codec-roundtrip'
+
+const PILOTS: Record<
+  PilotId,
+  { label: string; family: string; domain: string; fixture: Project; defaultInput: string; notes: string }
+> = {
+  json: {
+    label: 'JSON · D1',
+    family: 'data.json',
+    domain: '1',
+    fixture: pilotFixture as Project,
+    defaultInput: '{"hello":"world"}',
+    notes: 'parse → path_set → serialize',
+  },
+  text: {
+    label: 'Text',
+    family: 'data.text',
+    domain: 'text',
+    fixture: pilotTextFixture as Project,
+    defaultInput: 'Hello Loom',
+    notes: 'unicode upper → lower',
+  },
+  hash: {
+    label: 'Hash · D2',
+    family: 'data.hash',
+    domain: '2',
+    fixture: pilotHashFixture as Project,
+    defaultInput: 'abc',
+    notes: 'SHA-256 multi-impl',
+  },
+  compress: {
+    label: 'Compress · D3',
+    family: 'data.compress',
+    domain: '3',
+    fixture: pilotCompressFixture as Project,
+    defaultInput: 'hello loom compress',
+    notes: 'gzip → gunzip',
+  },
+  codec: {
+    label: 'Codec · D4',
+    family: 'data.codec',
+    domain: '4',
+    fixture: pilotCodecFixture as Project,
+    defaultInput: 'hello',
+    notes: 'hex → base64',
+  },
+  'codec-roundtrip': {
+    label: 'Codec RT · D4',
+    family: 'data.codec',
+    domain: '4',
+    fixture: pilotCodecRoundtripFixture as Project,
+    defaultInput: 'hello',
+    notes: 'hex encode ↔ decode',
+  },
+}
+
 type StudioMode = 'design' | 'run' | 'code' | 'forge'
 
 const MODE_META: Record<StudioMode, { label: string; hint: string; kbd: string }> = {
@@ -107,6 +169,11 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>(null)
   const [connectFrom, setConnectFrom] = useState<PortPath | null>(null)
   const [serverOk, setServerOk] = useState<boolean | null>(null)
+  /** Trust strip: admission overclaim + truthful artifact audit (P2). */
+  const [trustAdmissionOk, setTrustAdmissionOk] = useState<boolean | null>(null)
+  const [trustTruthfulOk, setTrustTruthfulOk] = useState<boolean | null>(null)
+  const [trustHint, setTrustHint] = useState('')
+  const [activePilot, setActivePilot] = useState<PilotId>('json')
   const [status, setStatus] = useState(() =>
     boot.fromSave ? `Restored local save (${loadMeta()?.savedAt ?? '…'})` : 'Ready',
   )
@@ -237,10 +304,36 @@ export default function App() {
         } catch {
           /* ignore */
         }
+        // Trust strip (read-only registry audits) — fail soft when older server.
+        try {
+          const [adm, truth] = await Promise.all([
+            registryAdmission(),
+            registryTruthful(),
+          ])
+          if (!alive) return
+          setTrustAdmissionOk(adm.ok !== false && adm.data?.ok !== false)
+          setTrustTruthfulOk(truth.ok !== false && truth.data?.ok !== false)
+          const over = adm.data?.overclaims ?? 0
+          const under = adm.data?.underclaims ?? 0
+          setTrustHint(
+            `admission: ${adm.data?.checked ?? '?'} checked · over=${over} under=${under} · truthful: ${
+              truth.data?.ok === false ? 'FAIL' : 'ok'
+            }`,
+          )
+        } catch {
+          if (alive) {
+            setTrustAdmissionOk(null)
+            setTrustTruthfulOk(null)
+            setTrustHint('trust APIs unavailable (upgrade loom-server for P2)')
+          }
+        }
+      } else if (alive) {
+        setTrustAdmissionOk(null)
+        setTrustTruthfulOk(null)
       }
     }
     void tick()
-    const id = window.setInterval(tick, 4000)
+    const id = window.setInterval(tick, 8000)
     return () => {
       alive = false
       window.clearInterval(id)
@@ -532,22 +625,19 @@ export default function App() {
     setStatus(`Saved ${new Date(meta.savedAt).toLocaleTimeString()}`)
   }
 
-  const doLoadPilot = (which: 'json' | 'text' | 'hash' = 'json') => {
+  const doLoadPilot = (which: PilotId = 'json') => {
     if (dirty && !window.confirm('Discard unsaved changes and load pilot fixture?')) return
-    const fixture =
-      which === 'text' ? pilotTextFixture : which === 'hash' ? pilotHashFixture : pilotFixture
-    setProject(ensurePositions(fixture as Project))
+    const pilot = PILOTS[which]
+    setActivePilot(which)
+    setProject(ensurePositions(pilot.fixture))
+    setInputJson(pilot.defaultInput)
     setDirty(true)
     setRunResult(null)
     setValidation(null)
     setCodeText('')
     setPendingPatch(null)
     setStatus(
-      which === 'text'
-        ? 'Loaded text pilot (data.text.*)'
-        : which === 'hash'
-          ? 'Loaded hash pilot (Domain 2 · data.hash.sha256)'
-          : 'Loaded JSON pilot fixture',
+      `Loaded ${pilot.label} (${pilot.family} · Domain ${pilot.domain}) — ${pilot.notes}`,
     )
   }
 
@@ -742,6 +832,22 @@ export default function App() {
           {project.instances.length} nodes
         </span>
         <span className={`chip${dirty ? ' warn' : ' ok'}`}>{dirty ? 'unsaved' : 'saved'}</span>
+        {serverOk && trustAdmissionOk !== null && (
+          <span
+            className={`chip ${trustAdmissionOk ? 'ok' : 'bad'}`}
+            title={trustHint || 'Registry admission audit (overclaim check)'}
+          >
+            admit {trustAdmissionOk ? 'ok' : 'fail'}
+          </span>
+        )}
+        {serverOk && trustTruthfulOk !== null && (
+          <span
+            className={`chip ${trustTruthfulOk ? 'ok' : 'bad'}`}
+            title={trustHint || 'Truthful registry (artifacts for conformant+)'}
+          >
+            truthful {trustTruthfulOk ? 'ok' : 'fail'}
+          </span>
+        )}
         {allDiagnostics.some(d => d.severity === 'error') && (
           <span className="chip bad">{allDiagnostics.filter(d => d.severity === 'error').length} errors</span>
         )}
@@ -820,32 +926,29 @@ export default function App() {
         <span className="mode-hint muted" title="Keys 1–4 switch mode · ? opens About">
           {MODE_META[mode].hint}
         </span>
+        <label className="pilot-select" title="Multi-domain pilot fixtures (P2)">
+          <span className="muted">Pilot</span>
+          <select
+            disabled={busy}
+            value={activePilot}
+            onChange={e => doLoadPilot(e.target.value as PilotId)}
+            aria-label="Load multi-domain pilot"
+          >
+            {(Object.keys(PILOTS) as PilotId[]).map(id => (
+              <option key={id} value={id} title={PILOTS[id].notes}>
+                {PILOTS[id].label}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           className="btn"
           disabled={busy}
-          onClick={() => doLoadPilot('json')}
-          title="Reset canvas to the JSON pilot fixture (data.json.*)"
+          onClick={() => doLoadPilot(activePilot)}
+          title={`Reload ${PILOTS[activePilot].label}: ${PILOTS[activePilot].notes}`}
         >
-          Load JSON pilot
-        </button>
-        <button
-          type="button"
-          className="btn"
-          disabled={busy}
-          onClick={() => doLoadPilot('text')}
-          title="Load second family pilot: uppercase → lowercase (data.text.*)"
-        >
-          Load text pilot
-        </button>
-        <button
-          type="button"
-          className="btn"
-          disabled={busy}
-          onClick={() => doLoadPilot('hash')}
-          title="Domain 2: SHA-256 bytes → digest (swap one-shot vs streaming impl)"
-        >
-          Load hash pilot
+          Load pilot
         </button>
         <button type="button" className="btn primary" disabled={busy} onClick={doSave} title="Save to browser local storage (Ctrl+S)">
           Save
