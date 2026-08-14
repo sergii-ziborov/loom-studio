@@ -37,6 +37,19 @@ Header chips (when `loom-server` is up): **admit** (overclaim audit) · **truthf
 `/registry/truthful`, `/registry/profiles`, `/registry/families`, `/registry/resolve`,
 `/pilot/catalog`.
 
+### Inspector · Resolve
+
+Select a node → **Resolve** section:
+
+| Control | Behavior |
+| --- | --- |
+| Policy **Dev** | Allow candidates; default ranking |
+| Policy **Release** | Verified artifact + no candidates (`ResolverPolicy::release`) |
+| **Explain resolve** | `POST /api/v1/registry/resolve` — ranked / rejected / explanation |
+| **Apply chosen** | Sets instance implementation to resolver winner (no auto-admit) |
+
+Ranked rows are clickable to swap without rewiring edges.
+
 ## Library vs packages
 
 | Panel | What it is |

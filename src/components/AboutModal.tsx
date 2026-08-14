@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export const STUDIO_VERSION = '0.2.0-beta.1'
+export const STUDIO_VERSION = '0.2.0-beta.2'
 export const STUDIO_CHANNEL = 'beta'
 
 interface Props {

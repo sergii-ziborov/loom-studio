@@ -1,8 +1,20 @@
-import { useEffect, useState } from 'react'
-import { registryImplementations, registryInspect } from '../api/client'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  registryImplementations,
+  registryInspect,
+  registryResolve,
+  type ResolveDecision,
+  type ResolvePolicyPreset,
+} from '../api/client'
 import type { ImplCompareReport } from '../model/compareImpls'
 import { shortImplLabel } from '../model/compareImpls'
 import { findCapability, describeInstance } from '../model/project'
+import {
+  policyPresetHint,
+  policyPresetLabel,
+  resolveMatchesActive,
+  summarizeResolve,
+} from '../model/resolveView'
 import type { ImplementationHit, Instance, Project, Selection } from '../types'
 import { capabilityKey, portTypeLabel } from '../types'
 import { EvidenceChips } from './EvidenceChips'
@@ -142,11 +154,23 @@ function InstanceInspector({
   const [sourceRef, setSourceRef] = useState<SourceRefView | null>(null)
   const [configText, setConfigText] = useState(JSON.stringify(instance.config ?? {}, null, 2))
   const [configError, setConfigError] = useState('')
+  const [resolvePreset, setResolvePreset] = useState<ResolvePolicyPreset>('dev')
+  const [resolveDecision, setResolveDecision] = useState<ResolveDecision | null>(null)
+  const [resolveBusy, setResolveBusy] = useState(false)
+  const [resolveError, setResolveError] = useState('')
+  const [resolveDetailOpen, setResolveDetailOpen] = useState(false)
 
   useEffect(() => {
     setConfigText(JSON.stringify(instance.config ?? {}, null, 2))
     setConfigError('')
   }, [instance.id, instance.config])
+
+  // Clear resolve panel when capability / instance changes.
+  useEffect(() => {
+    setResolveDecision(null)
+    setResolveError('')
+    setResolveDetailOpen(false)
+  }, [instance.id, instance.capability.id, instance.capability.version])
 
   useEffect(() => {
     const key = capabilityKey(instance.capability)
@@ -154,6 +178,40 @@ function InstanceInspector({
       .then(r => setImpls(r.data ?? []))
       .catch(() => setImpls([]))
   }, [instance.capability.id, instance.capability.version])
+
+  const runResolve = useCallback(
+    async (preset: ResolvePolicyPreset = resolvePreset) => {
+      if (serverOk !== true) {
+        setResolveError('loom-server offline')
+        return
+      }
+      const key = capabilityKey(instance.capability)
+      setResolveBusy(true)
+      setResolveError('')
+      try {
+        const res = await registryResolve(key, preset)
+        if (!res.ok || !res.data) {
+          setResolveDecision(null)
+          setResolveError(res.diagnostics?.join('; ') || 'resolve failed')
+          return
+        }
+        // Normalize optional arrays from older servers.
+        const data: ResolveDecision = {
+          ...res.data,
+          ranked: res.data.ranked ?? [],
+          explanation: res.data.explanation ?? [],
+          rejected: res.data.rejected ?? [],
+        }
+        setResolveDecision(data)
+      } catch (e) {
+        setResolveDecision(null)
+        setResolveError(e instanceof Error ? e.message : 'resolve failed')
+      } finally {
+        setResolveBusy(false)
+      }
+    },
+    [instance.capability, resolvePreset, serverOk],
+  )
 
   // ADR-0012: show Weavatrix / bootstrap source_ref for active implementation.
   useEffect(() => {
@@ -275,6 +333,141 @@ function InstanceInspector({
             </div>
           </section>
         )}
+
+        <section className="insp-section" aria-label="Explainable resolve">
+          <h4 className="insp-section-title">Resolve</h4>
+          <p className="muted insp-resolve-hint">
+            Policy-ranked pick for <code>{capKey}</code> — does not auto-admit
+            (explain only until you Apply).
+          </p>
+          <div className="field">
+            <span>Policy</span>
+            <select
+              value={resolvePreset}
+              disabled={resolveBusy || busy || serverOk !== true}
+              title={policyPresetHint(resolvePreset)}
+              onChange={e => {
+                const p = e.target.value as ResolvePolicyPreset
+                setResolvePreset(p)
+                setResolveDecision(null)
+              }}
+            >
+              <option value="dev">{policyPresetLabel('dev')}</option>
+              <option value="release">{policyPresetLabel('release')}</option>
+            </select>
+          </div>
+          <div className="insp-resolve-actions">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={resolveBusy || busy || serverOk !== true}
+              title={policyPresetHint(resolvePreset)}
+              onClick={() => void runResolve()}
+            >
+              {resolveBusy ? 'Resolving…' : 'Explain resolve'}
+            </button>
+            {resolveDecision?.chosen && (
+              <button
+                type="button"
+                className="btn"
+                disabled={
+                  busy ||
+                  resolveBusy ||
+                  resolveMatchesActive(resolveDecision, instance.implementation)
+                }
+                title={`Select ${resolveDecision.chosen} on this instance`}
+                onClick={() =>
+                  onSelectImplementation(instance.id, resolveDecision.chosen ?? null)
+                }
+              >
+                {resolveMatchesActive(resolveDecision, instance.implementation)
+                  ? 'Applied'
+                  : 'Apply chosen'}
+              </button>
+            )}
+          </div>
+          {resolveError && <p className="danger">{resolveError}</p>}
+          {resolveDecision && (
+            <div className="resolve-panel" role="region" aria-label="Resolve decision">
+              <p className="resolve-summary">
+                {resolveDecision.chosen ? (
+                  <>
+                    <span className="ok">chosen</span>{' '}
+                    <code title={resolveDecision.chosen}>
+                      {shortImplLabel(resolveDecision.chosen)}
+                    </code>
+                    {resolveMatchesActive(resolveDecision, instance.implementation) && (
+                      <span className="ok"> · active</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="danger">no implementation survived filters</span>
+                )}
+              </p>
+              <p className="muted" style={{ fontSize: 11, margin: '0 0 6px' }}>
+                {summarizeResolve(resolveDecision)} · policy{' '}
+                <code>{resolveDecision.policy_id}</code>
+              </p>
+              {(resolveDecision.ranked?.length ?? 0) > 0 && (
+                <ol className="resolve-ranked">
+                  {resolveDecision.ranked.map((id, i) => {
+                    const active = instance.implementation === id
+                    const isChosen = resolveDecision.chosen === id
+                    return (
+                      <li
+                        key={id}
+                        className={`resolve-rank-row${isChosen ? ' chosen' : ''}${
+                          active ? ' active' : ''
+                        }`}
+                      >
+                        <span className="resolve-rank-n">{i + 1}</span>
+                        <button
+                          type="button"
+                          className="resolve-rank-id"
+                          disabled={busy}
+                          title={id}
+                          onClick={() => onSelectImplementation(instance.id, id)}
+                        >
+                          {shortImplLabel(id)}
+                        </button>
+                        {isChosen && <span className="ok">★</span>}
+                        {active && !isChosen && <span className="muted">active</span>}
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+              {(resolveDecision.rejected?.length ?? 0) > 0 && (
+                <details className="resolve-rejected">
+                  <summary>
+                    Rejected ({resolveDecision.rejected.length})
+                  </summary>
+                  <ul>
+                    {resolveDecision.rejected.map(r => (
+                      <li key={`${r.implementation_id}:${r.reason}`}>
+                        <code>{shortImplLabel(r.implementation_id)}</code>
+                        <span className="muted"> — {r.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: 6, width: '100%' }}
+                onClick={() => setResolveDetailOpen(o => !o)}
+              >
+                {resolveDetailOpen ? 'Hide explanation' : 'Show explanation'}
+              </button>
+              {resolveDetailOpen && (
+                <pre className="resolve-explanation">
+                  {(resolveDecision.explanation ?? []).join('\n') || '(empty)'}
+                </pre>
+              )}
+            </div>
+          )}
+        </section>
 
         <section className="insp-section">
           <h4 className="insp-section-title">

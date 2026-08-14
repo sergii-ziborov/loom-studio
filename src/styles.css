@@ -949,6 +949,114 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 }
 
 /* ---- Impl compare (pilot timings, not Gate E) ---- */
+/* Explainable resolve (Inspector) */
+.insp-resolve-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.insp-resolve-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.insp-resolve-actions .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.resolve-panel {
+  margin-top: 4px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel, #1a1d24) 80%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.resolve-summary {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.resolve-ranked {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.resolve-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+.resolve-rank-row.chosen {
+  border-color: color-mix(in srgb, var(--success, #3d9) 45%, var(--border));
+  background: color-mix(in srgb, var(--success, #3d9) 10%, transparent);
+}
+.resolve-rank-row.active:not(.chosen) {
+  border-color: color-mix(in srgb, var(--warning, #db8) 40%, var(--border));
+}
+.resolve-rank-n {
+  width: 1.2rem;
+  text-align: right;
+  color: var(--muted, #888);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.resolve-rank-id {
+  flex: 1;
+  text-align: left;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resolve-rank-id:hover {
+  text-decoration: underline;
+}
+.resolve-rank-id:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.resolve-rejected {
+  font-size: 11px;
+  margin-top: 4px;
+}
+.resolve-rejected summary {
+  cursor: pointer;
+  color: var(--muted, #888);
+}
+.resolve-rejected ul {
+  margin: 4px 0 0;
+  padding-left: 1.1rem;
+}
+.resolve-explanation {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.25);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 .compare-panel {
   margin-top: 8px;
   padding-top: 8px;

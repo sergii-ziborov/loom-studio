@@ -272,20 +272,27 @@ export async function registryFamilies(): Promise<BusResponse<FamilySummary[]>> 
   return parseJson(res)
 }
 
+export type ResolvePolicyPreset = 'dev' | 'release'
+
+export interface ResolveRejection {
+  implementation_id: string
+  reason: string
+}
+
+/** Explainable registry resolve (POST /api/v1/registry/resolve). */
 export interface ResolveDecision {
   capability_key: string
-  policy_id?: string
-  profile_id?: string
+  policy_id: string
+  profile_id: string
   chosen?: string | null
-  ranked?: string[]
-  explanation?: string[]
-  rejected?: { implementation_id: string; reason: string }[]
-  [key: string]: unknown
+  ranked: string[]
+  explanation: string[]
+  rejected: ResolveRejection[]
 }
 
 export async function registryResolve(
   capability: string,
-  policyPreset: 'dev' | 'release' = 'dev',
+  policyPreset: ResolvePolicyPreset = 'dev',
 ): Promise<BusResponse<ResolveDecision>> {
   const res = await apiFetch('/api/v1/registry/resolve', {
     method: 'POST',
