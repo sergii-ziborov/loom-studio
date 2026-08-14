@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react'
-import { registryImplementations } from '../api/client'
+import { registryImplementations, registryInspect } from '../api/client'
 import type { ImplCompareReport } from '../model/compareImpls'
 import { shortImplLabel } from '../model/compareImpls'
 import { findCapability, describeInstance } from '../model/project'
 import type { ImplementationHit, Instance, Project, Selection } from '../types'
 import { capabilityKey, portTypeLabel } from '../types'
 import { EvidenceChips } from './EvidenceChips'
+
+interface SourceRefView {
+  provider?: string
+  entity_id?: string
+  revision?: string
+  path?: string
+  notes?: string
+}
 
 interface Props {
   project: Project
@@ -131,6 +139,7 @@ function InstanceInspector({
 }) {
   const cap = findCapability(project, instance.capability)
   const [impls, setImpls] = useState<ImplementationHit[]>([])
+  const [sourceRef, setSourceRef] = useState<SourceRefView | null>(null)
   const [configText, setConfigText] = useState(JSON.stringify(instance.config ?? {}, null, 2))
   const [configError, setConfigError] = useState('')
 
@@ -145,6 +154,28 @@ function InstanceInspector({
       .then(r => setImpls(r.data ?? []))
       .catch(() => setImpls([]))
   }, [instance.capability.id, instance.capability.version])
+
+  // ADR-0012: show Weavatrix / bootstrap source_ref for active implementation.
+  useEffect(() => {
+    const id = instance.implementation
+    if (!id || !serverOk) {
+      setSourceRef(null)
+      return
+    }
+    let cancelled = false
+    void registryInspect(id)
+      .then(r => {
+        if (cancelled) return
+        const data = r.data as { source_ref?: SourceRefView } | undefined
+        setSourceRef(data?.source_ref ?? null)
+      })
+      .catch(() => {
+        if (!cancelled) setSourceRef(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [instance.implementation, serverOk])
 
   const applyConfig = () => {
     try {
@@ -188,6 +219,15 @@ function InstanceInspector({
           {instance.implementation && (
             <p className="insp-desc-impl">
               Active: <code>{instance.implementation}</code>
+            </p>
+          )}
+          {sourceRef?.entity_id && (
+            <p className="insp-desc-impl" title={sourceRef.notes || 'ADR-0012 source_ref'}>
+              source_ref:{' '}
+              <code>
+                {sourceRef.provider || '?'}:{sourceRef.entity_id}
+                {sourceRef.revision ? `@${sourceRef.revision}` : ''}
+              </code>
             </p>
           )}
         </section>
